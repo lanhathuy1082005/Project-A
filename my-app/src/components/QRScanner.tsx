@@ -72,9 +72,15 @@ type FrameResult =
 
 const SUCCESS_FRAMES_REQUIRED = 3;
 const POLL_DELAY_MS = 400;
-// Slightly above the backend's model timeouts (3 s preview, 15 s official).
-const PREVIEW_TIMEOUT_MS = 4000;
-const OFFICIAL_TIMEOUT_MS = 17000;
+// Keep these a little above the backend's SCAN_PREVIEW_TIMEOUT_MS /
+// SCAN_OFFICIAL_TIMEOUT_MS (defaults 3 s / 15 s) so the backend answers first.
+// EXPO_PUBLIC_* values are inlined at bundle time: restart Expo after changing them.
+function timeoutFromEnv(value: string | undefined, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+const PREVIEW_TIMEOUT_MS = timeoutFromEnv(process.env.EXPO_PUBLIC_SCAN_PREVIEW_TIMEOUT_MS, 4000);
+const OFFICIAL_TIMEOUT_MS = timeoutFromEnv(process.env.EXPO_PUBLIC_SCAN_OFFICIAL_TIMEOUT_MS, 17000);
 const BORROWABLE = ['Available', 'Needs Checking'];
 
 function parsePictureSize(value: string): { value: string; width: number; height: number } | null {
