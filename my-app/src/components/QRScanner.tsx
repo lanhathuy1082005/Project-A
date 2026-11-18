@@ -578,6 +578,11 @@ export function QRScanner({
             ref={cameraRef}
             active={appActive && isFocused}
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            // The loop takes a photo every ~0.5 s: no screen flash, no torch.
+            animateShutter={false}
+            flash="off"
+            // iOS defaults to fixed focus; keep refocusing as the item moves.
+            autofocus="on"
             facing={Platform.OS === 'web' ? 'front' : 'back'}
             onBarcodeScanned={handleBarcodeScanned}
             onCameraReady={() => void handleCameraReady()}
