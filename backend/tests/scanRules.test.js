@@ -8,10 +8,18 @@ const counts = (empty_count, sensor_count, two_sensor_count) =>
   ({ empty_count, sensor_count, two_sensor_count });
 
 test('classifyKit orders unsure > wrong > missing > success', () => {
-  assert.equal(classifyKit(counts(1, 1, 1), 0.5, 0.8, 6), 'unsure');
-  assert.equal(classifyKit(counts(0, 4, 1), 0.9, 0.8, 6), 'wrong');
-  assert.equal(classifyKit(counts(1, 4, 1), 0.9, 0.8, 6), 'missing');
-  assert.equal(classifyKit(counts(0, 5, 1), 0.9, 0.8, 6), 'success');
+  // (counts, weakCount, maxWeak, slots)
+  assert.equal(classifyKit(counts(1, 1, 1), 3, 2, 6), 'unsure');
+  assert.equal(classifyKit(counts(0, 4, 1), 0, 2, 6), 'wrong');
+  assert.equal(classifyKit(counts(1, 4, 1), 0, 2, 6), 'missing');
+  assert.equal(classifyKit(counts(0, 5, 1), 0, 2, 6), 'success');
+});
+
+test('classifyKit tolerates up to maxWeak doubtful boxes', () => {
+  assert.equal(classifyKit(counts(0, 34, 2), 2, 2, 36), 'success');   // 2 weak of 36: fine
+  assert.equal(classifyKit(counts(0, 34, 2), 3, 2, 36), 'unsure');    // 3 weak: too many
+  assert.equal(classifyKit(counts(0, 34, 2), 1, 0, 36), 'unsure');    // strict when maxWeak=0
+  assert.equal(classifyKit(counts(0, 0, 0), 0, 2, 36), 'unsure');     // nothing detected
 });
 
 test('isKitBorrowable allows partial empties but not a fully empty kit', () => {

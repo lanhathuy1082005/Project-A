@@ -50,8 +50,15 @@ SINGLE_MODEL_VERSION = os.getenv("SINGLE_SCAN_MODEL_VERSION", "single-rfdetr-v1"
 KIT_REQUIRED_CLASSES = {"2xsensor", "empty", "sensor"}
 QR_CLASS = "QR-code"
 
+# A kit holds dozens of pieces, so a couple of doubtful boxes should not void the
+# whole frame: it is "unsure" only when more than this many boxes fall below
+# KIT_SCAN_CONFIDENCE_THRESHOLD (or nothing was detected at all).
+KIT_MAX_WEAK_BOXES = int(os.getenv("KIT_MAX_WEAK_BOXES", "2"))
+
 if not 0 <= KIT_SCAN_CONFIDENCE_THRESHOLD <= 1:
     raise ValueError("KIT_SCAN_CONFIDENCE_THRESHOLD must be between 0 and 1")
+if KIT_MAX_WEAK_BOXES < 0:
+    raise ValueError("KIT_MAX_WEAK_BOXES must be 0 or more")
 
 ScanStatus = Literal["success", "missing", "wrong", "unsure"]
 KitCounts = dict[str, int]
@@ -213,8 +220,10 @@ class KitFrameResponse(BaseModel):
     sensor_count: int = Field(ge=0)
     two_sensor_count: int = Field(ge=0)
     status: ScanStatus
-    confidence: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)  # lowest box confidence, for the record
     confidence_threshold: float = Field(ge=0, le=1)
+    weak_count: int = Field(ge=0)          # boxes below confidence_threshold
+    max_weak_boxes: int = Field(ge=0)
     model_version: str
 
 
@@ -240,14 +249,13 @@ class ClassesResponse(BaseModel):
 
 # ── Inference ────────────────────────────────────────────────────────────────
 
-def predict_kit_contents(image: bytes) -> tuple[KitCounts, float]:
+def predict_kit_contents(image: bytes) -> tuple[KitCounts, list[float]]:
     counts = {name: 0 for name in KIT_MODEL.class_names}
     confidences = []
     for class_name, confidence, _box in KIT_MODEL.predict(image, "kit"):
         counts[class_name] += 1
         confidences.append(confidence)
-    # The weakest detection decides how sure the whole count is.
-    return counts, min(confidences, default=0.0)
+    return counts, confidences
 
 
 def predict_single_detections(image: bytes) -> list[SingleDetection]:
@@ -291,9 +299,9 @@ def debug_frame(kind, image: bytes, size, ms: float, kept, near_misses) -> None:
 
 
 def classify_kit_contents(
-    counts: KitCounts, confidence: float, expected_slots: int, threshold: float
+    counts: KitCounts, weak_count: int, expected_slots: int, max_weak: int
 ) -> ScanStatus:
-    if confidence < threshold:
+    if sum(counts.values()) == 0 or weak_count > max_weak:
         return "unsure"
     if sum(counts.values()) != expected_slots:
         return "wrong"
@@ -318,17 +326,18 @@ def scan_classes() -> ClassesResponse:
 
 @router.post("/scan-frames/kit", response_model=KitFrameResponse)
 def verify_kit_frame(req: KitFrameRequest) -> KitFrameResponse:
-    counts, confidence = predict_kit_contents(base64.b64decode(req.image_b64, validate=True))
+    counts, confidences = predict_kit_contents(base64.b64decode(req.image_b64, validate=True))
+    weak_count = sum(1 for c in confidences if c < KIT_SCAN_CONFIDENCE_THRESHOLD)
     return KitFrameResponse(
         expected_slots=req.expected_slots,
         empty_count=counts["empty"],
         sensor_count=counts["sensor"],
         two_sensor_count=counts["2xsensor"],
-        status=classify_kit_contents(
-            counts, confidence, req.expected_slots, KIT_SCAN_CONFIDENCE_THRESHOLD
-        ),
-        confidence=confidence,
+        status=classify_kit_contents(counts, weak_count, req.expected_slots, KIT_MAX_WEAK_BOXES),
+        confidence=min(confidences, default=0.0),
         confidence_threshold=KIT_SCAN_CONFIDENCE_THRESHOLD,
+        weak_count=weak_count,
+        max_weak_boxes=KIT_MAX_WEAK_BOXES,
         model_version=KIT_MODEL_VERSION,
     )
 

@@ -2,11 +2,14 @@
 
 export const KIT_STATUSES = new Set(['success', 'missing', 'wrong', 'unsure']);
 
-// unsure (low confidence) > wrong (total != slots) > missing (any empty) > success
+// unsure (nothing detected, or more than maxWeak boxes below the confidence
+// threshold) > wrong (total != slots) > missing (any empty) > success.
+// A kit holds dozens of pieces, so a couple of doubtful boxes don't void the frame.
 export const classifyKit = ({ empty_count, sensor_count, two_sensor_count },
-                            confidence, threshold, expectedSlots) => {
-  if (confidence < threshold) return 'unsure';
-  if (empty_count + sensor_count + two_sensor_count !== expectedSlots) return 'wrong';
+                            weakCount, maxWeak, expectedSlots) => {
+  const total = empty_count + sensor_count + two_sensor_count;
+  if (total === 0 || weakCount > maxWeak) return 'unsure';
+  if (total !== expectedSlots) return 'wrong';
   return empty_count > 0 ? 'missing' : 'success';
 };
 

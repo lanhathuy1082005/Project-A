@@ -99,15 +99,21 @@ export const seed = async (db) => {
 // ── Fake scan model ──────────────────────────────────────────────────────────
 export const JPEG_B64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]).toString('base64');
 
-export const kitResult = (counts, { confidence = 0.95, threshold = 0.8, slots = 6 } = {}) => {
+// Mirrors scan_service.py. `weak` = boxes below the threshold; a low `confidence`
+// alone means every box is weak.
+export const kitResult = (counts, {
+  confidence = 0.95, threshold = 0.8, slots = 6, maxWeak = 2, weak,
+} = {}) => {
   const c = { empty: 0, sensor: 0, two: 0, ...counts };
-  const status = confidence < threshold ? 'unsure'
-    : c.empty + c.sensor + c.two !== slots ? 'wrong'
+  const total = c.empty + c.sensor + c.two;
+  const weakCount = weak ?? (confidence < threshold ? total : 0);
+  const status = total === 0 || weakCount > maxWeak ? 'unsure'
+    : total !== slots ? 'wrong'
       : c.empty > 0 ? 'missing' : 'success';
   return {
     expected_slots: slots, empty_count: c.empty, sensor_count: c.sensor,
     two_sensor_count: c.two, status, confidence, confidence_threshold: threshold,
-    model_version: 'fake-kit',
+    weak_count: weakCount, max_weak_boxes: maxWeak, model_version: 'fake-kit',
   };
 };
 

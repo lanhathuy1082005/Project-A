@@ -67,7 +67,8 @@ const scanFrameHandler = (kind, verify) => async (req, res, next) => {
       confirmable: result.confirmable,
       ...(kind === 'kit'
         ? { empty: result.empty_count, sensor: result.sensor_count, two: result.two_sensor_count,
-            confidence: result.confidence, scan_id: result.kit_scan_id }
+            lowest: result.confidence, weak: `${result.weak_count}/${result.max_weak_boxes}`,
+            scan_id: result.kit_scan_id }
         : { detected: result.detected_item_class, item_conf: result.item_confidence,
             qr_conf: result.qr_confidence, scan_id: result.single_scan_id }),
       return_flag: result.return_flag,

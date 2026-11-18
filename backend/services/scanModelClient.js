@@ -93,13 +93,14 @@ export const callKitModel = async (expectedSlots, imageB64, { official = false }
     || !isCount(result.two_sensor_count)
     || !isUnit(result.confidence)
     || !isUnit(result.confidence_threshold)
+    || !isCount(result.weak_count)
+    || !isCount(result.max_weak_boxes)
+    || result.weak_count > result.empty_count + result.sensor_count + result.two_sensor_count
     || typeof result.model_version !== 'string'
   ) {
     throw new AppError(`${label} returned invalid results`, 502);
   }
-  const expected = classifyKit(
-    result, result.confidence, result.confidence_threshold, expectedSlots,
-  );
+  const expected = classifyKit(result, result.weak_count, result.max_weak_boxes, expectedSlots);
   if (result.status !== expected)
     throw new AppError(`${label} returned inconsistent results`, 502);
   return {
@@ -110,6 +111,8 @@ export const callKitModel = async (expectedSlots, imageB64, { official = false }
     status: result.status,
     confidence: result.confidence,
     confidence_threshold: result.confidence_threshold,
+    weak_count: result.weak_count,
+    max_weak_boxes: result.max_weak_boxes,
     model_version: result.model_version,
   };
 };

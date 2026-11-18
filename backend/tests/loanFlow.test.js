@@ -226,6 +226,22 @@ describe('scan model failures', () => {
   test('inconsistent model output is a 502', async () => {
     model.kit = () => ({ ...kitResult({ empty: 1, sensor: 5 }), status: 'success' });
     assert.equal((await kitFrame(s1)).status, 502);
+    // claims success while reporting more weak boxes than allowed
+    model.kit = () => ({ ...kitResult({ sensor: 6 }, { weak: 3 }), status: 'success' });
+    assert.equal((await kitFrame(s1)).status, 502);
+    // more weak boxes than boxes
+    model.kit = () => ({ ...kitResult({ sensor: 6 }), weak_count: 7 });
+    assert.equal((await kitFrame(s1)).status, 502);
+  });
+
+  test('a couple of weak boxes still pass; more are unsure', async () => {
+    model.kit = () => kitResult({ sensor: 6 }, { confidence: 0.51, weak: 2 });
+    const ok = await kitFrame(s1, { persist_scan: true });
+    assert.equal(ok.body.data.status, 'success');
+    assert.equal(ok.body.data.confirmable, true);
+    assert.ok(ok.body.data.kit_scan_id);
+    model.kit = () => kitResult({ sensor: 6 }, { confidence: 0.51, weak: 3 });
+    assert.equal((await kitFrame(s1)).body.data.status, 'unsure');
   });
   test('preview frames time out fast, official scans get the long timeout', async () => {
     model.delayMs = 600; // test preview timeout is 300 ms, official 2000 ms
