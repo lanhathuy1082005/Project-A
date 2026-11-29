@@ -5,8 +5,14 @@ import fs         from 'fs';
 
 import app, { allowedOrigins } from './app.js';
 import { pruneOrphanFaceFiles } from './services/faceStorage.js';
+import { syncMockClasses } from './services/classSync.js';
 
 const PORT = process.env.PORT || 3000;
+
+// Classes (with their teacher and students) from the directory.
+syncMockClasses()
+  .then((count) => console.log(`  Synced ${count} class slot(s) from the directory`))
+  .catch((error) => console.error('Class sync failed:', error.message));
 
 // Face files whose account is gone, and stale temp captures.
 pruneOrphanFaceFiles()

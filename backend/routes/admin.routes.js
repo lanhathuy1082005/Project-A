@@ -6,7 +6,7 @@ import {
   handleCreateClass, handleUpdateClass, handleDeleteClass,
   handleGetItems, handleAddItem, handleUpdateItem, handleDeleteItem,
   handleGetItemUnits, handleAddItemUnit, handleUpdateItemUnit, handleDeleteItemUnit,
-  handleSetItemUnitQrToken, handleGetUserFace,
+  handleSetItemUnitQrToken, handleGetUserFace, handleGetTeachers,
   handleGetAllReservations, handleGetReservationDetail,
   handleGetPendingReturns, handleVerifyReturn, handleReportIssue,
   handleGetLogs,
@@ -22,6 +22,7 @@ const admin = requireRoles('admin');
 router.get('/dashboard', admin, handleDashboard);
 
 // Class Management
+router.get('/teachers',          admin,           handleGetTeachers);
 router.get('/classes',           admin, paginate, handleGetClasses);
 router.get('/classes/:id/students', admin,        handleGetClassStudents);
 router.post('/classes',          admin,           handleCreateClass);

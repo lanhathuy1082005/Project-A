@@ -12,6 +12,7 @@ import { getAllFeedback }                                from '../models/Feedbac
 import { AppError }                                      from '../utils/AppError.js';
 import { registerUnitQrToken }                           from '../services/ReservationService.js';
 import { getUserFace }                                   from '../services/faceStorage.js';
+import { getMockTeachers }                               from '../services/mockDirectory.js';
 import fs                                                from 'fs';
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -48,20 +49,37 @@ export const handleGetClassStudents = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+// A class's teacher must be a teacher in the directory (picked from GET /teachers).
+const checkTeacher = async (teacherId) => {
+  if (teacherId === undefined || teacherId === null) return;
+  const teachers = await getMockTeachers();
+  if (!teachers.some((t) => t.id === teacherId))
+    throw new AppError('teacher_id must be one of the teachers from GET /api/admin/teachers', 400);
+};
+
+export const handleGetTeachers = async (req, res, next) => {
+  try {
+    return res.json({ data: await getMockTeachers() });
+  } catch (err) { next(err); }
+};
+
 export const handleCreateClass = async (req, res, next) => {
   try {
-    const { course_id, day_of_week, start_time, end_time } = req.body;
+    const { course_id, day_of_week, start_time, end_time, teacher_id } = req.body;
     if (!course_id || day_of_week == null || !start_time || !end_time)
       throw new AppError('course_id, day_of_week, start_time, end_time are required', 400);
-    const result = await createClass(course_id, day_of_week, start_time, end_time);
+    if (!teacher_id) throw new AppError('teacher_id is required: pick a teacher for the class', 400);
+    await checkTeacher(teacher_id);
+    const result = await createClass(course_id, day_of_week, start_time, end_time, teacher_id);
     return res.status(201).json({ message: 'Class created', data: result });
   } catch (err) { next(err); }
 };
 
 export const handleUpdateClass = async (req, res, next) => {
   try {
-    const { course_id, day_of_week, start_time, end_time } = req.body;
-    const result = await updateClass(parseInt(req.params.id), course_id, day_of_week, start_time, end_time);
+    const { course_id, day_of_week, start_time, end_time, teacher_id } = req.body;
+    await checkTeacher(teacher_id);
+    const result = await updateClass(parseInt(req.params.id), course_id, day_of_week, start_time, end_time, teacher_id);
     if (!result) throw new AppError('Class not found', 404);
     return res.json({ message: 'Class updated', data: result });
   } catch (err) { next(err); }
