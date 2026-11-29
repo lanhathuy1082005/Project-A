@@ -6,6 +6,7 @@ import { parseQrToken }                           from '../utils/qrParser.js';
 import { scanLog }                                from '../utils/scanLog.js';
 import { requireBorrowBasis }                     from './borrowRules.js';
 import { adminIds, formatLabTime, notify }        from './notifications.js';
+import { notifyWatchers }                         from './watchService.js';
 import { callKitModel, callSingleModel }          from './scanModelClient.js';
 import { evaluateSingle, isKitBorrowable,
          kitReturnFlag, singleReturnFlag }        from './scanRules.js';
@@ -571,9 +572,11 @@ export const resolveReturn = async (reservationId, { approved }) => {
       `UPDATE item_units iu SET status = $2
          FROM items i
         WHERE iu.id = $1 AND i.id = iu.item_id
-        RETURNING iu.id, i.name AS item_name`,
+        RETURNING iu.id, iu.item_id, i.name AS item_name`,
       [reservation.item_unit_id, approved ? 'Available' : 'Broken'],
     );
+    // Back in stock after the check: tell everyone waiting for this item.
+    if (approved && unitRows[0]) await notifyWatchers(client, unitRows[0].item_id);
     if (reservation.return_flag) {
       await notify(client, [reservation.user_id], {
         type: 'return_resolved',

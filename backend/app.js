@@ -13,6 +13,7 @@ import feedbackRoutes        from './routes/feedback.routes.js';
 import adminRoutes           from './routes/admin.routes.js';
 import notificationRoutes    from './routes/notification.routes.js';
 import requestRoutes         from './routes/request.routes.js';
+import itemRoutes            from './routes/item.routes.js';
 
 const app  = express();
 
@@ -62,6 +63,7 @@ app.use('/api/feedback',     feedbackRoutes);
 app.use('/api/admin',        adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/requests',     requestRoutes);
+app.use('/api/items',        itemRoutes);
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));

@@ -13,6 +13,7 @@ import { AppError }                                      from '../utils/AppError
 import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
 import { getUserFace }                                   from '../services/faceStorage.js';
 import { getMockTeachers }                               from '../services/mockDirectory.js';
+import { updateUnitAndNotify }                           from '../services/watchService.js';
 import fs                                                from 'fs';
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
@@ -148,7 +149,7 @@ export const handleAddItemUnit = async (req, res, next) => {
 export const handleUpdateItemUnit = async (req, res, next) => {
   try {
     const { lab_id, status } = req.body;
-    const unit = await updateItemUnit(parseInt(req.params.id), lab_id, status);
+    const unit = await updateUnitAndNotify(parseInt(req.params.id), { labId: lab_id, status });
     if (!unit) throw new AppError('Item unit not found', 404);
     return res.json({ message: 'Item unit updated', data: unit });
   } catch (err) { next(err); }
