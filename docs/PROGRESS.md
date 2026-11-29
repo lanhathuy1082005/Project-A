@@ -24,8 +24,19 @@
   items with Notify me, notifications + unread count on Home, "Request permission"
   from the scanner. Checked in Expo web against the real backend.
 
+## Now: Phase 4 (face registration + attendance), awaiting go-ahead
+- Registration: no PIN (admin is not always there; risk accepted). Any directory borrower
+  id (student/teacher). Page requires the device's KIOSK_KEY, entered once per tablet.
+  An existing face is never overwritten from the page; an admin clears it first.
+- Kiosk: KIOSK_KEY entered once on the tablet; 1:N identify against cached embeddings,
+  threshold + margin over second best; QR `ATT:<token>` (hashed, 60 s, single use).
+- Check-ins go to the existing `attendance` table (extended: session date, kiosk time,
+  redeemed time, unique per user + class session); no separate face_checks table.
+- Web gets https now via the existing vite-plugin-mkcert.
+- Order: 017 attendance + tokens → Python embedding index + /face/identify → Node kiosk,
+  check-in, registration gate → tests → web /face/register + /kiosk → app Check in.
+
 ## Next
-- Phase 4: face registration page + attendance kiosk + QR check-in.
 - Phase 5: admin web (approve requests, classes, QR tokens, notifications) + demo setup.
 
 ## Open
