@@ -4,6 +4,7 @@ import { createReservation, getUserReservations,
 import { AppError }                               from '../utils/AppError.js';
 import { parseQrToken }                           from '../utils/qrParser.js';
 import { scanLog }                                from '../utils/scanLog.js';
+import { requireBorrowBasis }                     from './borrowRules.js';
 import { callKitModel, callSingleModel }          from './scanModelClient.js';
 import { evaluateSingle, isKitBorrowable,
          kitReturnFlag, singleReturnFlag }        from './scanRules.js';
@@ -16,7 +17,6 @@ const singleThreshold = () => {
     throw new AppError('SINGLE_SCAN_CONFIDENCE_THRESHOLD must be between 0 and 1', 500);
   return value;
 };
-const labTimeZone = () => process.env.LAB_TIMEZONE || 'Asia/Bangkok';
 // Kit boxes will carry QR stickers; until they do, a student picks the kit unit from
 // the list. Set KIT_QR_REQUIRED=true once every kit box has a registered sticker.
 export const kitQrRequired = () => process.env.KIT_QR_REQUIRED === 'true';
@@ -39,7 +39,7 @@ const optionalId = (value, label) =>
   value === undefined || value === null ? null : positiveId(value, label);
 
 const UNIT_COLUMNS = `
-  iu.id AS item_unit_id, iu.status, iu.qr_token,
+  iu.id AS item_unit_id, iu.status, iu.qr_token, iu.lab_id,
   i.id AS item_id, i.name AS item_name, i.kit_type_id, kt.slot_count`;
 const UNIT_FROM = `
   FROM item_units iu
@@ -99,6 +99,7 @@ const purgeExpiredScans = async () => {
 // Resolves the unit a scan frame is about. Checkout: by QR (or picked kit unit id) and
 // the unit must be borrowable. Return: the unit comes from the caller's open loan;
 // single items must also show their QR, kits are checked by contents only.
+// Checkout scans fail fast (before any photo) when the borrow itself would be refused.
 const loadScanTarget = async (body, user_id, kind) => {
   const purpose = body.purpose ?? 'checkout';
   if (purpose !== 'checkout' && purpose !== 'return')
@@ -109,6 +110,7 @@ const loadScanTarget = async (body, user_id, kind) => {
     assertKitConfigured(unit);
     if (!BORROWABLE_STATUSES.includes(unit.status))
       throw new AppError('This item is not currently available to borrow', 409);
+    await requireBorrowBasis(pool, { userId: user_id, itemId: unit.item_id, labId: unit.lab_id });
     return { unit, purpose };
   }
 
@@ -327,24 +329,18 @@ export const makeReservation = async ({ qr_text, kit_unit_id, kit_scan_id, singl
       scanId = rows[0].id;
     }
 
-    // The student must be in a class right now whose course uses this item.
-    const { rows: timetableRows } = await client.query(
-      `SELECT tu.timetable_id
-         FROM timetable_user tu
-         JOIN timetable t    ON t.id = tu.timetable_id
-         JOIN course_item ci ON ci.course_id = t.course_id AND ci.item_id = $2
-        WHERE tu.user_id = $1
-          AND t.day_of_week = EXTRACT(DOW FROM (NOW() AT TIME ZONE $3))
-          AND (NOW() AT TIME ZONE $3)::time BETWEEN t.start_time AND t.end_time
-        ORDER BY t.start_time
-        LIMIT 1`,
-      [user_id, unit.item_id, labTimeZone()],
-    );
-    const timetable_id = timetableRows[0]?.timetable_id;
-    if (!timetable_id)
-      throw new AppError('This item is not part of a class you have right now', 403);
+    // A class period of theirs (due at its end) or an approved window (due at its end).
+    const basis = await requireBorrowBasis(client, {
+      userId: user_id, itemId: unit.item_id, labId: unit.lab_id,
+    });
 
-    const reservation = await createReservation(unit.item_unit_id, user_id, timetable_id, client);
+    const reservation = await createReservation(client, {
+      item_unit_id: unit.item_unit_id,
+      user_id,
+      timetable_id: basis.timetableId,
+      permission_id: basis.permissionId,
+      due_at: basis.dueAt,
+    });
     if (!reservation) throw new AppError('Device is already being borrowed by another user', 409);
 
     await client.query(

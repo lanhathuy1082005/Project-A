@@ -26,7 +26,7 @@ export const getAllReservations = async ({ limit, offset, status, userId, classI
   if (status === 'not_returned') {
     conditions.push('actual_return_date IS NULL');
   } else if (status === 'overdue') {
-    conditions.push("actual_return_date IS NULL AND DATE(borrow_date) < CURRENT_DATE");
+    conditions.push('actual_return_date IS NULL AND due_at < NOW()');
   } else if (status === 'returned') {
     conditions.push('actual_return_date IS NOT NULL');
   }
@@ -77,13 +77,15 @@ export const getReservationById = async (id) => {
   return rows[0] ?? null;
 };
 
-export const createReservation = async (item_unit_id, user_id, timetable_id, client) => {
+export const createReservation = async (client, {
+  item_unit_id, user_id, timetable_id, permission_id, due_at,
+}) => {
   const { rows } = await client.query(
-    `INSERT INTO reservations (item_unit_id, user_id, timetable_id)
-     VALUES ($1, $2, $3)
+    `INSERT INTO reservations (item_unit_id, user_id, timetable_id, permission_id, due_at)
+     VALUES ($1, $2, $3, $4, $5)
      ON CONFLICT (item_unit_id) WHERE actual_return_date IS NULL DO NOTHING
      RETURNING *`,
-    [item_unit_id, user_id, timetable_id]
+    [item_unit_id, user_id, timetable_id, permission_id, due_at]
   );
   return rows[0] ?? null;
 };
@@ -174,7 +176,8 @@ export const getDashboardStats = async () => {
   const { rows } = await pool.query(
     `SELECT
        COUNT(*) FILTER (WHERE actual_return_date IS NULL) AS active_borrows,
-       COUNT(*) FILTER (WHERE actual_return_date IS NOT NULL AND approved IS NULL) AS pending_returns
+       COUNT(*) FILTER (WHERE actual_return_date IS NOT NULL AND approved IS NULL) AS pending_returns,
+       COUNT(*) FILTER (WHERE actual_return_date IS NULL AND due_at < NOW()) AS overdue_borrows
      FROM reservations`
   );
   return rows[0];

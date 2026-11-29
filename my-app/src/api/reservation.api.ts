@@ -15,6 +15,9 @@ export interface Reservation {
   lab_name: string | null;
   kit_type_id: number | null;
   return_flag: ReturnFlag | null;
+  // End of the class period, or of the approved window, the item was borrowed in.
+  due_at: string | null;
+  is_overdue: boolean;
 }
 
 export interface ReservationPage {
@@ -203,6 +206,8 @@ function parseReservation(value: unknown): Reservation {
     lab_name: nullableString(value.lab_name, 'lab name'),
     kit_type_id: nullable(value.kit_type_id, (v) => positiveInt(v, 'kit type ID')),
     return_flag: returnFlag(value.return_flag),
+    due_at: nullableString(value.due_at, 'due time'),
+    is_overdue: value.is_overdue === true,
   };
 }
 

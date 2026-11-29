@@ -26,6 +26,7 @@ export const handleDashboard = async (req, res, next) => {
     return res.json({
       active_borrows:    parseInt(reservationStats.active_borrows),
       pending_returns:   parseInt(reservationStats.pending_returns),
+      overdue_borrows:   parseInt(reservationStats.overdue_borrows),
       borrowed_devices:  parseInt(inventoryStats.borrowed_count),
       maintenance_devices: parseInt(inventoryStats.maintenance_count),
       available_devices: parseInt(inventoryStats.available_count),

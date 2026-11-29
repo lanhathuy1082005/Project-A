@@ -50,6 +50,10 @@ export const historyStyles = StyleSheet.create({
   detail: {
     color: Colors.light.textSecondary,
   },
+  overdue: {
+    color: '#b91c1c',
+    fontWeight: '600',
+  },
   modalBackdrop: {
     flexGrow: 1,
     justifyContent: 'center',

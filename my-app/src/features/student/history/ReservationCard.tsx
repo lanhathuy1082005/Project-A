@@ -38,6 +38,11 @@ export function ReservationCard({
       <Text style={historyStyles.detail}>
         Borrowed: {formatDate(reservation.borrow_date)}
       </Text>
+      {reservation.due_at ? (
+        <Text style={[historyStyles.detail, reservation.is_overdue && historyStyles.overdue]}>
+          {reservation.is_overdue ? 'Overdue since' : 'Due'}: {formatDate(reservation.due_at)}
+        </Text>
+      ) : null}
       <AppButton
         label="Return item"
         onPress={() => onReturn(reservation)}

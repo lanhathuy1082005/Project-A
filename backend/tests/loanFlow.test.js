@@ -129,9 +129,20 @@ describe('single-item checkout', () => {
 
   test('item outside the student\'s current course is refused', async () => {
     model.single = () => singleResult(det('QR-code'), det('Arduino-Nano-33-BLE-Rev2'));
+    // Refused at the first frame, before any photo is checked, with a code the app
+    // uses to open the request form.
     const scan = await singleFrame(s1, TOKENS.other, { persist_scan: true });
-    const res = await borrow(s1, TOKENS.other, { single_scan_id: scan.body.data.single_scan_id });
+    assert.equal(scan.status, 403);
+    assert.equal(scan.body.code, 'request_required');
+    // ...and at the borrow itself, even with a scan saved some other way.
+    const [saved] = await q(`INSERT INTO single_item_scans (item_unit_id, user_id, purpose, status,
+        detected_item_class, detected_item_id, item_confidence, qr_confidence, confidence_threshold,
+        model_version, expires_at)
+      VALUES ($1, 's1', 'checkout', 'success', 'Arduino-Nano-33-BLE-Rev2', 4, 0.9, 0.9, 0.8, 'x',
+        NOW() + INTERVAL '1 hour') RETURNING id`, [UNITS.other]);
+    const res = await borrow(s1, TOKENS.other, { single_scan_id: saved.id });
     assert.equal(res.status, 403);
+    assert.equal(res.body.code, 'request_required');
     assert.equal(await unitStatus(UNITS.other), 'Available');
   });
 

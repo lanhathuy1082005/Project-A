@@ -18,5 +18,5 @@ export const errorHandler = (err, req, res, _next) => {
     console.error(`[${new Date().toISOString()}] ${req.method} ${req.path}:`, err);
   }
 
-  return res.status(status).json({ message });
+  return res.status(status).json(err.errorCode ? { message, code: err.errorCode } : { message });
 };
