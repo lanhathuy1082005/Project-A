@@ -179,7 +179,7 @@ export const checkIn = async (user, { qr_text } = {}) => {
     const { rows: inserted } = await client.query(
       `INSERT INTO attendance (user_id, timetable_id, session_date, kiosk_at)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (user_id, timetable_id, session_date) WHERE session_date IS NOT NULL DO NOTHING
+       ON CONFLICT (user_id, timetable_id, session_date) DO NOTHING
        RETURNING id, user_id, timetable_id, session_date, kiosk_at, checked_in_at`,
       [user.id, token.timetable_id, token.session_date, token.kiosk_at],
     );
