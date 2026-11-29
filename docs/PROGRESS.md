@@ -21,16 +21,21 @@
 
 ## Done
 - loan-scan-flow, phase1-fixes, phase2-foundations, phase3-requests (see git log).
-- feature/phase4-attendance (107 backend + 17 Python tests): migration 017, face index +
+- feature/phase4-attendance (107 backend + 17 Python tests): migrations 017–018 (old
+  attendance rows deleted), face index +
   /face/identify, kiosk + check-in API, web /kiosk and /face/register, app Check in.
 
+## Now: Phase 5 (admin web + demo), awaiting go-ahead
+- Admin web: React Router + inline styles; keep that. Class creation from the page is
+  broken since Phase 2 (teacher_id now required) — fix first.
+- Order: admin API extras (return counts, units without token, faces list) → pages
+  (classes teacher picker, requests, returns flags/counts, QR tokens, faces,
+  notifications + badge) → optional same-origin serving of the built web app →
+  set-demo-ip script + README startup/firewall steps.
+
 ## Next
-- Phase 5: admin web (requests, classes, QR tokens, return flags, notifications, clear
-  face) + demo readiness + README startup steps.
 
 ## Open
-- Uncommitted user change: `scan_service.py` default kit threshold 0.8 → 0.5.
 - Not yet tried with real faces or a tablet (browser pane does not trust the mkcert CA;
   https page, proxy and kiosk key checked with curl). Tablet must accept the cert.
-- Old `attendance` rows (pre-017) have no session_date and include duplicates.
 - No delete-account endpoint (call `deleteUserFaces()`).
