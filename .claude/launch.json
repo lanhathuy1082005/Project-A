@@ -36,6 +36,18 @@
       "cwd": "frontend",
       "port": 5173,
       "url": "https://localhost:5173"
+    },
+    {
+      "name": "backend-web",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "index.js"
+      ],
+      "cwd": "backend",
+      "env": {
+        "SERVE_WEB": "true"
+      },
+      "port": 3000
     }
   ]
 }

@@ -29,25 +29,24 @@ pruneOrphanFaceFiles()
   .then((removed) => { if (removed) console.log(`  Removed ${removed} orphaned face file(s)`); })
   .catch((error) => console.error('Face storage sweep failed:', error.message));
 
-// ─── Server: HTTPS if cert exists, HTTP fallback ──────────────────────────────────
+// ─── Servers ─────────────────────────────────────────────────────────────────
+// Plain http on PORT (the phone app; phones do not trust a local certificate), and
+// https on HTTPS_PORT too when SSL_KEY_PATH / SSL_CERT_PATH exist (tablet camera
+// pages need https; the mkcert files from the web dev server work here).
 const keyPath  = process.env.SSL_KEY_PATH;
 const certPath = process.env.SSL_CERT_PATH;
-
+const HTTPS_PORT = process.env.HTTPS_PORT || 3443;
 const useHttps = keyPath && certPath && fs.existsSync(keyPath) && fs.existsSync(certPath);
 
+http.createServer(app).listen(PORT, '0.0.0.0', () => {
+  console.log(`  HTTP server running on port ${PORT}`);
+  console.log(`    Allowed origins: ${allowedOrigins.join(', ')}`);
+});
 if (useHttps) {
-  const sslOptions = {
-    key:  fs.readFileSync(keyPath),
-    cert: fs.readFileSync(certPath),
-  };
-  https.createServer(sslOptions, app).listen(PORT, '0.0.0.0', () => {
-    console.log(`  HTTPS server running on port ${PORT}`);
-    console.log(`    Allowed origins: ${allowedOrigins.join(', ')}`);
+  const sslOptions = { key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath) };
+  https.createServer(sslOptions, app).listen(HTTPS_PORT, '0.0.0.0', () => {
+    console.log(`  HTTPS server running on port ${HTTPS_PORT}`);
   });
 } else {
-  http.createServer(app).listen(PORT, '0.0.0.0', () => {
-    console.log(`  HTTP server running on port ${PORT}`);
-    console.log(`    Tip: add SSL_KEY_PATH / SSL_CERT_PATH to .env for HTTPS`);
-    console.log(`    Allowed origins: ${allowedOrigins.join(', ')}`);
-  });
+  console.log('    Tip: set SSL_KEY_PATH / SSL_CERT_PATH for an https port (tablet camera pages)');
 }
