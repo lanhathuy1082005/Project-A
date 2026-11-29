@@ -70,9 +70,9 @@ export const seed = async (db) => {
   await db.query(`TRUNCATE user_faces, kit_scans, single_item_scans, reservations, attendance, feedback,
     timetable_user, timetable, course_item, item_units, items, kit_types, labs, courses,
     users, roles RESTART IDENTITY CASCADE`);
-  await db.query(`INSERT INTO roles (id, name) VALUES (1, 'student'), (2, 'admin')`);
+  await db.query(`INSERT INTO roles (id, name) VALUES (1, 'student'), (2, 'admin'), (3, 'teacher')`);
   await db.query(`INSERT INTO users (id, password_hash, role_id)
-                  VALUES ('s1', $1, 1), ('s2', $1, 1), ('admin', $1, 2)`, [hash]);
+                  VALUES ('s1', $1, 1), ('s2', $1, 1), ('admin', $1, 2), ('t1', $1, 3)`, [hash]);
   await db.query(`INSERT INTO labs (id, name) VALUES (1, 'Lab A')`);
   await db.query(`INSERT INTO courses (id, name) VALUES (1, 'Embedded')`);
   await db.query(`INSERT INTO kit_types (id, name, slot_count) VALUES (1, 'Sensor kit', 6)`);

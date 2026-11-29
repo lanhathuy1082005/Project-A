@@ -23,7 +23,7 @@ export default function LoginScreen() {
 
   useEffect(() => {
     if (status === 'authenticated' && user) {
-      router.replace(user.role === 'student' ? '../home' : '../dashboard');
+      router.replace(user.role === 'admin' ? '../dashboard' : '../home');
     }
   }, [status, user]);
 

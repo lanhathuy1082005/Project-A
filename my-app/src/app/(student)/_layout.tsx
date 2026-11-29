@@ -14,7 +14,7 @@ export default function StudentLayout() {
     } else if (
       status === 'authenticated' &&
       user &&
-      user.role !== 'student'
+      user.role === 'admin'
     ) {
       router.replace('../dashboard');
     }
@@ -37,7 +37,7 @@ export default function StudentLayout() {
     );
   }
 
-  if (status !== 'authenticated' || user?.role !== 'student') {
+  if (status !== 'authenticated' || user?.role === 'admin') {
     return (
       <View style={studentLayoutStyles.center}>
         <ActivityIndicator accessibilityLabel="Verifying student access" />

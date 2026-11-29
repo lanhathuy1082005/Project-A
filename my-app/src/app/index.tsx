@@ -11,7 +11,7 @@ export default function IndexScreen() {
     if (status === 'unauthenticated') {
       router.replace('./login');
     } else if (status === 'authenticated' && user) {
-      router.replace(user.role === 'student' ? './home' : './dashboard');
+      router.replace(user.role === 'admin' ? './dashboard' : './home');
     }
   }, [status, user]);
 

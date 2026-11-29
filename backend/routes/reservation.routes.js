@@ -12,14 +12,16 @@ import {
 } from '../controllers/ReservationController.js';
 
 const router = express.Router();
+// Students and teachers borrow and return the same way.
+const borrower = requireRoles('student', 'teacher');
 
-// ── Student ───────────────────────────────────────────────────────────────────
-router.post('/',                  requireRoles('student'),                   handleBorrow);
-router.post('/scan-frame/kit',    requireRoles('student'), scanFrameLimiter, handleVerifyKitFrame);
-router.post('/scan-frame/single', requireRoles('student'), scanFrameLimiter, handleVerifySingleFrame);
-router.get('/kits',               requireRoles('student'),                   handleGetAvailableKits);
-router.get('/me',                 requireRoles('student'), paginate,         handleGetMyReservations);
-router.patch('/:id/return',       requireRoles('student'),                   handleReturn);
+// ── Student / teacher ───────────────────────────────────────────────────────────────────
+router.post('/',                  borrower,                   handleBorrow);
+router.post('/scan-frame/kit',    borrower, scanFrameLimiter, handleVerifyKitFrame);
+router.post('/scan-frame/single', borrower, scanFrameLimiter, handleVerifySingleFrame);
+router.get('/kits',               borrower,                   handleGetAvailableKits);
+router.get('/me',                 borrower, paginate,         handleGetMyReservations);
+router.patch('/:id/return',       borrower,                   handleReturn);
 
 // ── Admin ─────────────────────────────────────────────────────────────────────
 router.get('/',                   requireRoles('admin'),  paginate, handleGetAllReservations);

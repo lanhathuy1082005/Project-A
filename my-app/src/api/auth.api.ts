@@ -1,6 +1,6 @@
 import { ApiError, client } from './client';
 
-export type UserRole = 'student' | 'admin';
+export type UserRole = 'student' | 'teacher' | 'admin';
 
 export interface AuthUser {
   id: string;
@@ -20,7 +20,7 @@ function parseUser(value: unknown): AuthUser {
   if (
     !isRecord(value) ||
     typeof value.id !== 'string' ||
-    (value.role !== 'student' && value.role !== 'admin')
+    (value.role !== 'student' && value.role !== 'teacher' && value.role !== 'admin')
   ) {
     throw new ApiError('The API returned an unsupported user or role.');
   }

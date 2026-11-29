@@ -3,33 +3,25 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { getUserByUserId, createUser, createAttendanceRecord, getValidTimetableForUser } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
+import { getMockUser } from './mockDirectory.js';
 import { postFace, requireGoodFace } from './faceClient.js';
 import { saveTempCapture, discardTempCapture, getUserFace, hasUserFace,
          storeUserFace } from './faceStorage.js';
 
 const SALT_ROUNDS = 10;
 
-const mockGetUserTruthByUserId = async (id) => {
-  const users_truth = [
-    { id: 'user1' },
-    { id: 'user2' },
-    { id: 'user3' },
-    { id: 'user4' },
-  ];
-  return users_truth.find((u) => u.id === id);
-};
 
 export const loginUserService = async (id, password) => {
   let user = await getUserByUserId(id);
 
   if (!user) {
-    const truth = await mockGetUserTruthByUserId(id);
-    if (!truth) throw new AppError('Student does not exist or wrong password', 401);
+    const known = await getMockUser(id);
+    if (!known) throw new AppError('Account does not exist or wrong password', 401);
     const hash = await bcrypt.hash(password, SALT_ROUNDS);
-    user = await createUser(truth.id, hash);
+    user = await createUser(known.id, hash, known.role);
   } else {
     const isValid = await bcrypt.compare(password, user.password_hash);
-    if (!isValid) throw new AppError('Student does not exist or wrong password', 401);
+    if (!isValid) throw new AppError('Account does not exist or wrong password', 401);
   }
 
   return { id: user.id, role: user.role };

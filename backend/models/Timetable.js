@@ -19,11 +19,12 @@ export const getAllClasses = async ({ limit, offset }) => {
 export const getMyTimetable = async (userId) => {
   const { rows } = await pool.query(
     `SELECT t.id, t.day_of_week, t.start_time, t.end_time,
-            c.name AS course_name
+            c.name AS course_name, t.teacher_id,
+            (t.teacher_id = $1) AS is_teaching
      FROM timetable t
      JOIN courses c ON c.id = t.course_id
-     JOIN timetable_user tu ON tu.timetable_id = t.id
-     WHERE tu.user_id = $1
+     WHERE t.teacher_id = $1
+        OR EXISTS (SELECT 1 FROM timetable_user tu WHERE tu.timetable_id = t.id AND tu.user_id = $1)
      ORDER BY t.day_of_week, t.start_time`,
     [userId]
   );

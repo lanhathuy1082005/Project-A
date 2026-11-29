@@ -11,17 +11,17 @@ export const getUserByUserId = async (id) => {
   return rows[0] ?? null;
 };
 
-export const createUser = async (id, password_hash) => {
+export const createUser = async (id, password_hash, role = 'student') => {
   const { rows } = await pool.query(
     `WITH new_user AS (
        INSERT INTO users (id, password_hash, role_id)
-       VALUES ($1, $2, 1) 
+       VALUES ($1, $2, (SELECT id FROM roles WHERE name = $3)) 
        RETURNING id, role_id
      )
      SELECT nu.id, r.name AS role
      FROM new_user nu
      JOIN roles r ON r.id = nu.role_id`,
-    [id, password_hash]
+    [id, password_hash, role]
   );
   return rows[0];
 };

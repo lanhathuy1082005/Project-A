@@ -4,6 +4,6 @@ import { handleGetMyTimetable } from '../controllers/TimetableController.js';
 
 const router = express.Router();
 
-router.get('/me', requireRoles('student'), handleGetMyTimetable);
+router.get('/me', requireRoles('student', 'teacher'), handleGetMyTimetable);
 
 export default router;
