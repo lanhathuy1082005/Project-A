@@ -15,7 +15,7 @@
 
 ## Now: Phase 1 (fixes), branch feature/phase1-fixes
 1. Done (untested on device): camera ownership store, remount key, Cancel waits for in-flight photo.
-2. Face verify/registration accept non-faces.
+2. Done: one face, min 112 px, anti-spoofing (FACE_ANTI_SPOOFING) on register + verify; 422 {reason,message}.
 3. Face image storage.
 
 ## Next

@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { getUserByUserId, createUser, createAttendanceRecord, getValidTimetableForUser } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
-import { api } from '../utils/apiWrapper.js';
+import { postFace, requireGoodFace } from './faceClient.js';
 
 const __dirname_curr = path.dirname(fileURLToPath(import.meta.url));
 const FACES_DIR = path.join(__dirname_curr, 'face', 'reference_faces');
@@ -43,9 +43,15 @@ export const loginUserService = async (id, password) => {
 // ── In-memory token store ────────────────────────────────────────────────────
 const faceImages = new Map();
 
+const MAX_FACE_IMAGE_BYTES = 8 * 1024 * 1024;
+
 const saveImage = async (dataUrl) => {
-  const base64Data = dataUrl.split(',')[1];
-  const buffer = Buffer.from(base64Data, 'base64');
+  const match = typeof dataUrl === 'string'
+    && /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=\s]+)$/.exec(dataUrl);
+  if (!match) throw new AppError('Face capture must be a JPEG, PNG or WebP image', 400);
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  if (buffer.length === 0) throw new AppError('Face capture is empty', 400);
+  if (buffer.length > MAX_FACE_IMAGE_BYTES) throw new AppError('Face capture is too large', 413);
   const filename = `${crypto.randomUUID()}.jpg`;
   const filepath = path.join(FACES_DIR, filename);
   await fs.promises.writeFile(filepath, buffer);
@@ -79,7 +85,7 @@ export const checkStudentForFaceScan = async (id, mode) => {
     throw new AppError('Student ID not found', 404);
   }
 
-  const resolvedId = dbUser?.id ?? truth.id;
+  const resolvedId = dbUser.id;
   const faceExists = fs.existsSync(facePath(resolvedId));
 
   if (mode === 'face-registration' && faceExists) {
@@ -113,6 +119,18 @@ export const consumeTokenForFaceRegistration = async (id, token) => {
   const entry = faceImages.get(token);
   if (!entry) throw new AppError('Invalid or expired face token', 400);
 
+  // Exactly one real face of a usable size, or the capture is discarded.
+  try {
+    const imageB64 = (await fs.promises.readFile(entry.imagePath)).toString('base64');
+    await requireGoodFace(imageB64);
+  } catch (error) {
+    if (error.statusCode === 422) {
+      try { await fs.promises.unlink(entry.imagePath); } catch { /* already gone */ }
+      faceImages.delete(token);
+    }
+    throw error;
+  }
+
   const dest = facePath(id);
 
   // Remove any existing face file so rename succeeds on all platforms
@@ -144,12 +162,8 @@ export const consumeTokenForAttendanceCheck = async (id, token) => {
   try { await fs.promises.unlink(entry.imagePath); } catch { /* already gone */ }
   faceImages.delete(token);
 
-  let faceResult;
-  try {
-    faceResult = await api.post('/face/verify', { user_id: id, image_b64: imageB64 });
-  } catch {
-    throw new AppError('Face verification service unavailable', 500);
-  }
+  // 422 (no face, several faces, too small, spoof) comes back with a user message.
+  const faceResult = await postFace('/face/verify', { user_id: id, image_b64: imageB64 });
 
   if (!faceResult.verified) {
     throw new AppError(`Face does not match — please try again. (distance: ${faceResult.distance})`, 401);
