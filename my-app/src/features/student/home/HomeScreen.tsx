@@ -37,6 +37,10 @@ export default function HomeScreen() {
 
         <View style={homeStyles.actions}>
           <AppButton
+            label="Check in to class"
+            onPress={() => router.push('./check-in')}
+          />
+          <AppButton
             label="Borrow an item"
             onPress={() => router.push('./items')}
           />
