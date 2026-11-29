@@ -67,7 +67,7 @@ export const UNITS = { uno: 1, nano: 2, kit: 3, other: 4, untagged: 5 };
 
 export const seed = async (db) => {
   const hash = await bcrypt.hash(PASSWORD, 4);
-  await db.query(`TRUNCATE item_watches, request_approvals, request_attachments, requests,
+  await db.query(`TRUNCATE attendance_tokens, kiosk_events, item_watches, request_approvals, request_attachments, requests,
     borrow_permissions, notifications, user_faces, kit_scans, single_item_scans, reservations, attendance, feedback,
     timetable_user, timetable, course_item, item_units, items, kit_types, labs, courses,
     users, roles RESTART IDENTITY CASCADE`);
