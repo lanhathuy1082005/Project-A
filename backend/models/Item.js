@@ -31,7 +31,7 @@ export const deleteItem = async (id) => {
 
 // ── Item Units ──────────────────────────────────────────────────────────────
 
-export const getAllItemUnits = async ({ limit, offset, status }) => {
+export const getAllItemUnits = async ({ limit, offset, status, missingQr = false }) => {
   const conditions = [];
   const params = [];
   let idx = 1;
@@ -40,6 +40,7 @@ export const getAllItemUnits = async ({ limit, offset, status }) => {
     conditions.push(`iu.status = $${idx++}`);
     params.push(status);
   }
+  if (missingQr) conditions.push('iu.qr_token IS NULL');
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 

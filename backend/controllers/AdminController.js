@@ -10,6 +10,7 @@ import { getAllLabs }                                    from '../models/Lab.js'
 import { getAllCourses }                                 from '../models/Course.js';
 import { getAllFeedback }                                from '../models/Feedback.js';
 import { AppError }                                      from '../utils/AppError.js';
+import { pool }                                          from '../config/db.js';
 import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
 import { getUserFace, deleteUserFaces }                  from '../services/faceStorage.js';
 import { getMockTeachers }                               from '../services/mockDirectory.js';
@@ -132,7 +133,9 @@ export const handleDeleteItem = async (req, res, next) => {
 export const handleGetItemUnits = async (req, res, next) => {
   try {
     const status = req.query.status || null;
-    const result = await getAllItemUnits({ ...req.pagination, status });
+    const result = await getAllItemUnits({
+      ...req.pagination, status, missingQr: req.query.missing_qr === 'true',
+    });
     return res.json(result);
   } catch (err) { next(err); }
 };
@@ -183,6 +186,19 @@ export const handleGetUserFace = async (req, res, next) => {
 };
 
 // Clears a registered face so the person can register again at the kiosk.
+export const handleGetFaces = async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT f.user_id, r.name AS role, f.created_at
+         FROM user_faces f
+         JOIN users u ON u.id = f.user_id
+         LEFT JOIN roles r ON r.id = u.role_id
+        ORDER BY f.created_at DESC`,
+    );
+    return res.json({ data: rows });
+  } catch (err) { next(err); }
+};
+
 export const handleDeleteUserFace = async (req, res, next) => {
   try {
     const removed = await deleteUserFaces(req.params.id);

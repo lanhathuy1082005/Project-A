@@ -116,10 +116,21 @@ export const markMaintenance = async (reservation_id) => {
 export const getPendingReturns = async ({ limit, offset }) => {
   const [rows, count] = await Promise.all([
     pool.query(
-      `SELECT * FROM v_reservations
-       WHERE actual_return_date IS NOT NULL AND approved IS NULL
-       ORDER BY actual_return_date ASC
-       LIMIT $1 OFFSET $2`,
+      `SELECT v.*,
+              ko.empty_count AS checkout_empty, ko.sensor_count AS checkout_sensor,
+              ko.two_sensor_count AS checkout_two_sensor,
+              kr.empty_count AS return_empty, kr.sensor_count AS return_sensor,
+              kr.two_sensor_count AS return_two_sensor, kr.status AS return_kit_status,
+              so.detected_item_class AS checkout_detected, sr.detected_item_class AS return_detected,
+              sr.status AS return_single_status
+         FROM v_reservations v
+         LEFT JOIN kit_scans ko ON ko.reservation_id = v.id AND ko.purpose = 'checkout'
+         LEFT JOIN kit_scans kr ON kr.reservation_id = v.id AND kr.purpose = 'return'
+         LEFT JOIN single_item_scans so ON so.reservation_id = v.id AND so.purpose = 'checkout'
+         LEFT JOIN single_item_scans sr ON sr.reservation_id = v.id AND sr.purpose = 'return'
+        WHERE v.actual_return_date IS NOT NULL AND v.approved IS NULL
+        ORDER BY (v.return_flag IS NULL), v.actual_return_date ASC
+        LIMIT $1 OFFSET $2`,
       [limit, offset]
     ),
     pool.query(
