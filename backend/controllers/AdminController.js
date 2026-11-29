@@ -11,6 +11,8 @@ import { getAllCourses }                                 from '../models/Course.
 import { getAllFeedback }                                from '../models/Feedback.js';
 import { AppError }                                      from '../utils/AppError.js';
 import { registerUnitQrToken }                           from '../services/ReservationService.js';
+import { getUserFace }                                   from '../services/faceStorage.js';
+import fs                                                from 'fs';
 
 // ── Dashboard ─────────────────────────────────────────────────────────────────
 export const handleDashboard = async (req, res, next) => {
@@ -139,6 +141,24 @@ export const handleSetItemUnitQrToken = async (req, res, next) => {
     if (!req.body || !('qr' in req.body)) throw new AppError('qr is required (use null to clear)', 400);
     const unit = await registerUnitQrToken(req.params.id, { qr: req.body.qr });
     return res.json({ message: unit.qr_token ? 'QR code registered' : 'QR code cleared', data: unit });
+  } catch (err) { next(err); }
+};
+
+// Registered face image, admin only. Never cached by the browser.
+export const handleGetUserFace = async (req, res, next) => {
+  try {
+    const face = await getUserFace(req.params.id);
+    if (!face) throw new AppError('No face is registered for this user', 404);
+    let image;
+    try { image = await fs.promises.readFile(face.path); }
+    catch { throw new AppError('Registered face file is missing', 404); }
+    const isPng = image.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    res.set({
+      'Content-Type': isPng ? 'image/png' : 'image/jpeg',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.send(image);
   } catch (err) { next(err); }
 };
 

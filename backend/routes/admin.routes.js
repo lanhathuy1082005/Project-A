@@ -6,7 +6,7 @@ import {
   handleCreateClass, handleUpdateClass, handleDeleteClass,
   handleGetItems, handleAddItem, handleUpdateItem, handleDeleteItem,
   handleGetItemUnits, handleAddItemUnit, handleUpdateItemUnit, handleDeleteItemUnit,
-  handleSetItemUnitQrToken,
+  handleSetItemUnitQrToken, handleGetUserFace,
   handleGetAllReservations, handleGetReservationDetail,
   handleGetPendingReturns, handleVerifyReturn, handleReportIssue,
   handleGetLogs,
@@ -40,6 +40,9 @@ router.post('/item-units',       admin,           handleAddItemUnit);
 router.patch('/item-units/:id',  admin,           handleUpdateItemUnit);
 router.delete('/item-units/:id', admin,           handleDeleteItemUnit);
 router.put('/item-units/:id/qr-token', admin,     handleSetItemUnitQrToken);
+
+// Faces
+router.get('/users/:id/face',       admin,           handleGetUserFace);
 
 // Borrow & Return Management
 router.get('/reservations',           admin, paginate, handleGetAllReservations);

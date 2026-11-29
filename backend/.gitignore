@@ -28,6 +28,8 @@ certs/
 
 __pycache__/
 services/face/reference_faces/*
+# Face images and other runtime data (FACE_STORAGE_DIR)
+storage/
 !services/face/reference_faces/.gitkeep
 
 # Model weights, raw annotation exports and test images stay local

@@ -1,14 +1,11 @@
 import bcrypt from 'bcrypt';
 import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
-import { fileURLToPath } from 'url';
 import { getUserByUserId, createUser, createAttendanceRecord, getValidTimetableForUser } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { postFace, requireGoodFace } from './faceClient.js';
-
-const __dirname_curr = path.dirname(fileURLToPath(import.meta.url));
-const FACES_DIR = path.join(__dirname_curr, 'face', 'reference_faces');
+import { saveTempCapture, discardTempCapture, getUserFace, hasUserFace,
+         storeUserFace } from './faceStorage.js';
 
 const SALT_ROUNDS = 10;
 
@@ -21,8 +18,6 @@ const mockGetUserTruthByUserId = async (id) => {
   ];
   return users_truth.find((u) => u.id === id);
 };
-
-const facePath = (id) => path.join(FACES_DIR, `${id}.jpg`);
 
 export const loginUserService = async (id, password) => {
   let user = await getUserByUserId(id);
@@ -52,10 +47,7 @@ const saveImage = async (dataUrl) => {
   const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
   if (buffer.length === 0) throw new AppError('Face capture is empty', 400);
   if (buffer.length > MAX_FACE_IMAGE_BYTES) throw new AppError('Face capture is too large', 413);
-  const filename = `${crypto.randomUUID()}.jpg`;
-  const filepath = path.join(FACES_DIR, filename);
-  await fs.promises.writeFile(filepath, buffer);
-  return filepath;
+  return saveTempCapture(buffer);
 };
 
 // Remove expired temp files; always clean up map entry even if file is already gone
@@ -63,12 +55,7 @@ const cleanup = async () => {
   const now = Date.now();
   for (const [key, entry] of faceImages) {
     if (entry.expiresAt < now) {
-      try {
-        await fs.promises.unlink(entry.imagePath);
-        console.log(`[Cleanup] Removed expired temp face: ${entry.imagePath}`);
-      } catch {
-        // File may already be renamed/deleted — still remove from map
-      }
+      await discardTempCapture(entry.imagePath);
       faceImages.delete(key);
     }
   }
@@ -86,7 +73,7 @@ export const checkStudentForFaceScan = async (id, mode) => {
   }
 
   const resolvedId = dbUser.id;
-  const faceExists = fs.existsSync(facePath(resolvedId));
+  const faceExists = await hasUserFace(resolvedId);
 
   if (mode === 'face-registration' && faceExists) {
     throw new AppError('Face already registered for this account', 409);
@@ -125,21 +112,16 @@ export const consumeTokenForFaceRegistration = async (id, token) => {
     await requireGoodFace(imageB64);
   } catch (error) {
     if (error.statusCode === 422) {
-      try { await fs.promises.unlink(entry.imagePath); } catch { /* already gone */ }
+      await discardTempCapture(entry.imagePath);
       faceImages.delete(token);
     }
     throw error;
   }
 
-  const dest = facePath(id);
-
-  // Remove any existing face file so rename succeeds on all platforms
-  try { await fs.promises.unlink(dest); } catch { /* didn't exist, fine */ }
-
-  console.log(`[FaceRegistration] Saving face for user=${id}`);
-  await fs.promises.rename(entry.imagePath, dest);
+  // Stored under a server-generated name and recorded in user_faces.
+  await storeUserFace(id, entry.imagePath);
   faceImages.delete(token);
-  console.log(`[FaceRegistration] Done`);
+  console.log(`[FaceRegistration] Saved face for user=${id}`);
 };
 
 // ── Attendance check: verify face then record attendance ─────────────────────
@@ -159,11 +141,16 @@ export const consumeTokenForAttendanceCheck = async (id, token) => {
   }
 
   // Clean up temp file immediately after reading into memory
-  try { await fs.promises.unlink(entry.imagePath); } catch { /* already gone */ }
+  await discardTempCapture(entry.imagePath);
   faceImages.delete(token);
 
+  const face = await getUserFace(id);
+  if (!face) throw new AppError('No face is registered for this account', 404);
+
   // 422 (no face, several faces, too small, spoof) comes back with a user message.
-  const faceResult = await postFace('/face/verify', { user_id: id, image_b64: imageB64 });
+  const faceResult = await postFace('/face/verify', {
+    user_id: id, reference_file: face.fileName, image_b64: imageB64,
+  });
 
   if (!faceResult.verified) {
     throw new AppError(`Face does not match — please try again. (distance: ${faceResult.distance})`, 401);

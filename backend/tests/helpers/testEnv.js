@@ -7,6 +7,7 @@ import 'dotenv/config';
 import { execFileSync } from 'node:child_process';
 import fs   from 'node:fs';
 import http from 'node:http';
+import os   from 'node:os';
 import path from 'node:path';
 import bcrypt from 'bcrypt';
 import pg   from 'pg';
@@ -66,7 +67,7 @@ export const UNITS = { uno: 1, nano: 2, kit: 3, other: 4, untagged: 5 };
 
 export const seed = async (db) => {
   const hash = await bcrypt.hash(PASSWORD, 4);
-  await db.query(`TRUNCATE kit_scans, single_item_scans, reservations, attendance, feedback,
+  await db.query(`TRUNCATE user_faces, kit_scans, single_item_scans, reservations, attendance, feedback,
     timetable_user, timetable, course_item, item_units, items, kit_types, labs, courses,
     users, roles RESTART IDENTITY CASCADE`);
   await db.query(`INSERT INTO roles (id, name) VALUES (1, 'student'), (2, 'admin')`);
@@ -122,8 +123,35 @@ export const det = (class_name, confidence = 0.95) =>
 export const singleResult = (...detections) =>
   ({ detections, detection_threshold: 0.5, model_version: 'fake-single' });
 
+export const faceCheckResult = (reason = null) => ({
+  ok: reason === null,
+  reason,
+  message: reason === null ? 'Face looks good.' : `fake ${reason} message`,
+  face_count: reason === 'no_face' ? 0 : 1,
+  face_size: 180,
+  is_real: reason !== 'spoof',
+  antispoof_score: 0.97,
+});
+
+// A real (tiny) PNG, so the capture endpoint's data-URL checks pass.
+export const PNG_DATA_URL = 'data:image/png;base64,'
+  + 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
 export const startFakeModel = async () => {
-  const state = { kit: () => kitResult({ sensor: 6 }), single: () => singleResult(), delayMs: 0 };
+  // Handlers return a body, or { status, body } for a non-200 answer.
+  const state = {
+    kit: () => kitResult({ sensor: 6 }),
+    single: () => singleResult(),
+    faceCheck: () => faceCheckResult(),
+    faceVerify: () => ({ verified: true, distance: 0.21, threshold: 0.5 }),
+    delayMs: 0,
+  };
+  const routes = {
+    '/scan-frames/kit': () => state.kit,
+    '/scan-frames/single': () => state.single,
+    '/face/check': () => state.faceCheck,
+    '/face/verify': () => state.faceVerify,
+  };
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk) => { raw += chunk; });
@@ -131,9 +159,12 @@ export const startFakeModel = async () => {
       const body = JSON.parse(raw || '{}');
       state.lastBody = body;
       if (state.delayMs) await new Promise((r) => setTimeout(r, state.delayMs));
-      const result = req.url === '/scan-frames/kit' ? state.kit(body) : state.single(body);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(result));
+      state.lastPath = req.url;
+      const handler = routes[req.url]?.();
+      const result = handler ? handler(body) : { status: 404, body: { detail: 'Not Found' } };
+      const status = result && typeof result.status === 'number' && 'body' in result ? result.status : 200;
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(status === 200 ? result : result.body));
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -150,6 +181,9 @@ export const startApp = async (modelUrl) => {
   process.env.NODE_ENV = 'test';
   process.env.SCAN_DEBUG = process.env.TEST_SCAN_DEBUG ?? 'false'; // dev .env may turn it on
   process.env.SCAN_MODEL_URL = modelUrl;
+  process.env.FACE_API_URL = modelUrl;
+  // Face images go to a throwaway folder, never the dev storage.
+  process.env.FACE_STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-faces-'));
   process.env.SCAN_PREVIEW_TIMEOUT_MS = '300';
   process.env.SCAN_OFFICIAL_TIMEOUT_MS = '2000';
   process.env.SINGLE_SCAN_CONFIDENCE_THRESHOLD = '0.8';
@@ -184,5 +218,5 @@ export const startApp = async (modelUrl) => {
     await new Promise((r) => server.close(r));
     await pool.end();
   };
-  return { request, login, pool, close };
+  return { request, login, pool, close, base };
 };

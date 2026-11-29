@@ -4,8 +4,14 @@ import http       from 'http';
 import fs         from 'fs';
 
 import app, { allowedOrigins } from './app.js';
+import { pruneOrphanFaceFiles } from './services/faceStorage.js';
 
 const PORT = process.env.PORT || 3000;
+
+// Face files whose account is gone, and stale temp captures.
+pruneOrphanFaceFiles()
+  .then((removed) => { if (removed) console.log(`  Removed ${removed} orphaned face file(s)`); })
+  .catch((error) => console.error('Face storage sweep failed:', error.message));
 
 // ─── Server: HTTPS if cert exists, HTTP fallback ──────────────────────────────────
 const keyPath  = process.env.SSL_KEY_PATH;

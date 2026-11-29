@@ -7,6 +7,7 @@ Bind to 127.0.0.1: only the Node backend on this machine should call it
 """
 
 import os
+import re
 import base64
 import binascii
 import logging
@@ -35,8 +36,12 @@ log = logging.getLogger("uvicorn.error")
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
-FACES_DIR       = Path(os.getenv("FACES_DIR", "reference_faces"))
-FACES_DIR.mkdir(exist_ok=True)
+# Same folder the Node backend writes to (FACE_STORAGE_DIR in backend/.env, relative
+# paths resolved from backend/). Registered faces have server-generated UUID names.
+BACKEND_DIR     = Path(__file__).resolve().parents[2]
+FACES_DIR       = (BACKEND_DIR / os.getenv("FACE_STORAGE_DIR", "storage/faces")).resolve()
+FACES_DIR.mkdir(parents=True, exist_ok=True)
+FACE_FILE_NAME  = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$")
 
 ALLOWED_ORIGINS = os.getenv("FACE_CORS_ORIGINS", "http://localhost:3000").split(",")
 
@@ -84,8 +89,9 @@ app.add_middleware(
 # ── DTOs ─────────────────────────────────────────────────────────────────────
 
 class VerifyRequest(BaseModel):
-    user_id:    str
-    image_b64:  str   # base64-encoded JPEG/PNG from AuthService
+    user_id:        str
+    reference_file: str   # the user's stored face file name (user_faces.file_name)
+    image_b64:      str   # base64-encoded JPEG/PNG from AuthService
 
 
 class VerifyResponse(BaseModel):
@@ -166,16 +172,19 @@ class FaceService:
     # ── File helpers ──────────────────────────────────────────────────────────
 
     @staticmethod
-    def face_path(user_id: str) -> Path:
-        return FACES_DIR / f"{user_id}.jpg"
+    def reference_path(file_name: str) -> Path:
+        # Only names the backend generates; never a path from the request.
+        if not FACE_FILE_NAME.fullmatch(file_name):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid reference_file")
+        return FACES_DIR / file_name
 
     # ── Core verify ───────────────────────────────────────────────────────────
 
     @classmethod
-    def verify(cls, probe: np.ndarray, user_id: str) -> VerifyResponse:
-        ref = cls.face_path(user_id)
+    def verify(cls, probe: np.ndarray, reference_file: str) -> VerifyResponse:
+        ref = cls.reference_path(reference_file)
         if not ref.exists():
-            raise FileNotFoundError(f"Face likely not registered for: {user_id}")
+            raise FileNotFoundError("Registered face file is missing")
 
         # The probe already passed require_good_face (one real face, big enough).
         result = DeepFace.verify(
@@ -219,7 +228,7 @@ def verify_face(req: VerifyRequest):
     probe = decode_face_image(req.image_b64)
     require_good_face(probe)
     try:
-        return FaceService.verify(probe=probe, user_id=req.user_id)
+        return FaceService.verify(probe=probe, reference_file=req.reference_file)
 
     except HTTPException:
         raise
