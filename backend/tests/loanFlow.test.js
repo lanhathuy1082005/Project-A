@@ -72,7 +72,7 @@ describe('POST /api/units/resolve', () => {
     const res = await app.request('POST', '/api/units/resolve', { qr_text: link(TOKENS.kit) }, s1);
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.data, {
-      item_unit_id: UNITS.kit, is_kit: true, item_name: 'Sensor Kit Box', status: 'Available', slot_count: 6,
+      item_unit_id: UNITS.kit, item_id: 3, is_kit: true, item_name: 'Sensor Kit Box', status: 'Available', slot_count: 6,
     });
   });
   test('rejects foreign links, old i:/k: payloads and unknown tokens', async () => {

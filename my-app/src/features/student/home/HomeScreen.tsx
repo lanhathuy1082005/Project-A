@@ -6,10 +6,12 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import { useAuth } from '@/context/AuthContext';
 import { homeStyles } from './home.styles';
 import { useStudentTimetable } from './useStudentTimetable';
+import { useUnreadCount } from '@/features/notifications/useUnreadCount';
 
 export default function HomeScreen() {
   const { user } = useAuth();
   const { classes, loading, error, refetch } = useStudentTimetable();
+  const unread = useUnreadCount();
 
   return (
     <View style={homeStyles.screen}>
@@ -42,6 +44,22 @@ export default function HomeScreen() {
             label="History"
             onPress={() => router.push('./history')}
             variant="secondary"
+          />
+          <AppButton
+            label="Items and availability"
+            onPress={() => router.push('./catalog')}
+            variant="secondary"
+          />
+          <AppButton
+            label="Requests"
+            onPress={() => router.push('./requests')}
+            variant="secondary"
+          />
+          <AppButton
+            label={unread > 0 ? `Notifications (${unread} new)` : 'Notifications'}
+            accessibilityLabel={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+            onPress={() => router.push('./notifications')}
+            variant={unread > 0 ? 'primary' : 'secondary'}
           />
         </View>
       </ScrollView>

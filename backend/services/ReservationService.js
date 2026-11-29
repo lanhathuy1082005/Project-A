@@ -155,7 +155,7 @@ export const getAdminReservations = (pagination) =>
 
 export const getAvailableKits = async () => {
   const { rows } = await pool.query(
-    `SELECT iu.id AS unit_id, iu.status,
+    `SELECT iu.id AS unit_id, iu.status, i.id AS item_id,
             i.name AS item_name, kt.id AS kit_type_id,
             kt.name AS kit_type_name, kt.slot_count
      FROM item_units iu
@@ -171,6 +171,7 @@ export const resolveUnit = async ({ qr_text }) => {
   const unit = await findUnitByToken(pool, requireToken(qr_text));
   return {
     item_unit_id: unit.item_unit_id,
+    item_id: unit.item_id,
     is_kit: unit.kit_type_id !== null,
     item_name: unit.item_name,
     status: unit.status,

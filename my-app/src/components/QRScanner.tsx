@@ -22,7 +22,7 @@ import {
   type CameraCapturedPicture,
   type BarcodeScanningResult,
 } from 'expo-camera';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { ApiError, getErrorMessage } from '@/api/client';
 import {
   RETURN_FLAG_LABELS,
@@ -74,6 +74,7 @@ function kitReturnTarget(reservation: QRScannerProps['reservation']): ScanTarget
   if (!reservation?.isKit) return null;
   return {
     item_unit_id: reservation.itemUnitId,
+    item_id: 0, // not needed for returns
     is_kit: true,
     item_name: reservation.itemName,
     status: 'Borrowed',
@@ -176,6 +177,8 @@ export function QRScanner({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [modelUnavailable, setModelUnavailable] = useState(false);
+  // Outside class without an approved request: offer the request form for this item.
+  const [requestItemId, setRequestItemId] = useState<number | null>(null);
   const initialTarget = purpose === 'return' ? kitReturnTarget(reservation) : null;
   const [mode, setMode] = useState<ScanMode>(initialTarget ? 'kit' : 'single');
   const [kits, setKits] = useState<AvailableKit[]>([]);
@@ -276,6 +279,7 @@ export function QRScanner({
   const selectKit = (kit: AvailableKit) => {
     const next: ScanTarget = {
       item_unit_id: kit.unit_id,
+      item_id: kit.item_id,
       is_kit: true,
       item_name: kit.item_name,
       status: kit.status,
@@ -454,6 +458,12 @@ export function QRScanner({
           }
         } catch (requestError) {
           if (cancelled || halted.current) return;
+          if (requestError instanceof ApiError && requestError.code === 'request_required') {
+            setRequestItemId(target.item_id);
+            setScanError(requestError.message);
+            setPhase('complete');
+            return;
+          }
           consecutive = 0;
           setConsecutiveSuccesses(0);
           setModelUnavailable(isModelUnavailable(requestError));
@@ -523,6 +533,7 @@ export function QRScanner({
     setConsecutiveSuccesses(0);
     setScanError(null);
     setModelUnavailable(false);
+    setRequestItemId(null);
     setCameraError(null);
     setCameraReady(false);
     setCameraKey((key) => key + 1); // fresh camera session
@@ -772,6 +783,12 @@ export function QRScanner({
               onPress={() => onConfirm(confirmation)}
               busy={busy}
               disabled={busy}
+            />
+          ) : null}
+          {requestItemId ? (
+            <AppButton
+              label="Request permission"
+              onPress={() => router.push({ pathname: './request-new', params: { item: String(requestItemId) } })}
             />
           ) : null}
           {canReturnWithoutScan && !confirmation ? (

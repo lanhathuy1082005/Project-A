@@ -2,6 +2,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number | null = null,
+    // Stable reason from the server, e.g. 'request_required' (open the request form).
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -30,7 +32,7 @@ function getApiBaseUrl(): string {
 }
 
 async function request(
-  method: 'GET' | 'POST' | 'PATCH',
+  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
   path: string,
   body?: object,
   signal?: AbortSignal,
@@ -60,6 +62,7 @@ async function request(
     throw new ApiError(
       getResponseMessage(responseBody, `Request failed (${response.status}).`),
       response.status,
+      isRecord(responseBody) && typeof responseBody.code === 'string' ? responseBody.code : null,
     );
   }
 
@@ -74,7 +77,33 @@ export const client = {
     request('POST', path, body, signal),
   patch: (path: string, body: object) =>
     request('PATCH', path, body),
+  delete: (path: string) => request('DELETE', path),
 };
+
+// Sends raw bytes (e.g. a PDF) with the same session cookie as other requests.
+export async function uploadBytes(
+  path: string,
+  body: Blob | Uint8Array,
+  contentType: string,
+): Promise<unknown> {
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': contentType },
+    body: body as BodyInit,
+  });
+  const text = await response.text();
+  let parsed: unknown;
+  try { parsed = text ? JSON.parse(text) : undefined; } catch { parsed = undefined; }
+  if (!response.ok) {
+    throw new ApiError(
+      getResponseMessage(parsed, `Upload failed (${response.status}).`),
+      response.status,
+      isRecord(parsed) && typeof parsed.code === 'string' ? parsed.code : null,
+    );
+  }
+  return parsed;
+}
 
 export function getErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;

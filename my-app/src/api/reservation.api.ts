@@ -27,6 +27,7 @@ export interface ReservationPage {
 
 export interface ResolvedUnit {
   item_unit_id: number;
+  item_id: number;
   is_kit: boolean;
   item_name: string;
   status: string;
@@ -67,6 +68,7 @@ export interface SingleScanResult extends FrameOutcome {
 
 export interface AvailableKit {
   unit_id: number;
+  item_id: number;
   status: string;
   item_name: string;
   kit_type_id: number;
@@ -233,6 +235,7 @@ export async function resolveUnitApi(qrText: string): Promise<ResolvedUnit> {
   ) invalid('unit');
   return {
     item_unit_id: positiveInt(value.item_unit_id, 'unit ID'),
+    item_id: positiveInt(value.item_id, 'item ID'),
     is_kit: value.is_kit,
     item_name: value.item_name,
     status: value.status,
@@ -255,6 +258,7 @@ export async function getAvailableKitsApi(): Promise<AvailableKits> {
       ) invalid('available kit');
       return {
         unit_id: positiveInt(value.unit_id, 'kit unit ID'),
+        item_id: positiveInt(value.item_id, 'item ID'),
         status: value.status,
         item_name: value.item_name,
         kit_type_id: positiveInt(value.kit_type_id, 'kit type ID'),
