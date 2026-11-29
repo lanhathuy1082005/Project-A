@@ -67,7 +67,8 @@ export const UNITS = { uno: 1, nano: 2, kit: 3, other: 4, untagged: 5 };
 
 export const seed = async (db) => {
   const hash = await bcrypt.hash(PASSWORD, 4);
-  await db.query(`TRUNCATE user_faces, kit_scans, single_item_scans, reservations, attendance, feedback,
+  await db.query(`TRUNCATE item_watches, request_approvals, request_attachments, requests,
+    borrow_permissions, notifications, user_faces, kit_scans, single_item_scans, reservations, attendance, feedback,
     timetable_user, timetable, course_item, item_units, items, kit_types, labs, courses,
     users, roles RESTART IDENTITY CASCADE`);
   await db.query(`INSERT INTO roles (id, name) VALUES (1, 'student'), (2, 'admin'), (3, 'teacher')`);
@@ -184,6 +185,7 @@ export const startApp = async (modelUrl) => {
   process.env.FACE_API_URL = modelUrl;
   // Face images go to a throwaway folder, never the dev storage.
   process.env.FACE_STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-faces-'));
+  process.env.REQUEST_FILES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-requests-'));
   process.env.SCAN_PREVIEW_TIMEOUT_MS = '300';
   process.env.SCAN_OFFICIAL_TIMEOUT_MS = '2000';
   process.env.SINGLE_SCAN_CONFIDENCE_THRESHOLD = '0.8';
