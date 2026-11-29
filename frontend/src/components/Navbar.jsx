@@ -1,8 +1,9 @@
-import { useState, useContext }               from 'react'
+import { useState, useContext, useEffect }    from 'react'
 import { NavLink, useNavigate, useLocation }  from 'react-router-dom'
 import { AuthContext }                        from '../context/AuthContext.jsx'
 import { logoutApi }                          from '../api/auth.api.js'
-import { TbBox, TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle } from 'react-icons/tb'
+import { getUnreadCountApi }                  from '../api/admin.api.js'
+import { TbBox, TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp } from 'react-icons/tb'
 import { PiHouseFill }                        from 'react-icons/pi'
 import { FiChevronRight, FiChevronLeft, FiUser } from 'react-icons/fi'
 
@@ -17,6 +18,18 @@ export default function Navbar() {
   const [hoveredItem, setHoveredItem]     = useState(null)
   const [hoveredLogout, setHoveredLogout] = useState(false)
   const [hoveredToggle, setHoveredToggle] = useState(false)
+  const [unread, setUnread]               = useState(0)
+
+  // Unread notifications badge (admin): every 30 s, and when a page reports a change.
+  useEffect(() => {
+    if (user?.role !== 'admin') return undefined
+    let active = true
+    const refresh = () => getUnreadCountApi().then((r) => { if (active) setUnread(r.unread) }).catch(() => {})
+    refresh()
+    const timer = setInterval(refresh, 30000)
+    window.addEventListener('notifications-changed', refresh)
+    return () => { active = false; clearInterval(timer); window.removeEventListener('notifications-changed', refresh) }
+  }, [user?.role])
 
   if (['/login', '/face', '/face/register', '/kiosk'].includes(location.pathname)) return null
 
@@ -41,6 +54,11 @@ export default function Navbar() {
           { to: '/admin/classes',      label: 'Classes',      icon: <TbUsers size={20} />,           end: false },
           { to: '/admin/inventory',    label: 'Inventory',    icon: <TbPackage size={20} />,         end: false },
           { to: '/admin/reservations', label: 'Reservations', icon: <TbClipboardList size={20} />,  end: false },
+          { to: '/admin/returns',      label: 'Returns',      icon: <TbArrowBackUp size={20} />,     end: false },
+          { to: '/admin/requests',     label: 'Requests',     icon: <TbFileCheck size={20} />,       end: false },
+          { to: '/admin/qr-tokens',    label: 'QR stickers',  icon: <TbQrcode size={20} />,          end: false },
+          { to: '/admin/faces',        label: 'Faces',        icon: <TbFaceId size={20} />,          end: false },
+          { to: '/admin/notifications', label: unread > 0 ? `Notifications (${unread})` : 'Notifications', icon: <TbBell size={20} />, end: false, badge: unread },
           { to: '/admin/checklist',    label: 'Checklist',    icon: <TbChecklist size={20} />,      end: false },
           { to: '/admin/feedback',     label: 'Feedback',     icon: <TbMessageCircle size={20} />,  end: false },
         ]

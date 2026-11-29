@@ -1,7 +1,7 @@
 // Empty VITE_API_URL, or an http API on an https page (which browsers block as
 // mixed content), means: use the dev server's /api proxy on this same origin.
 const configured = import.meta.env.VITE_API_URL ?? ''
-const BASE = !configured || (window.location.protocol === 'https:' && configured.startsWith('http://'))
+export const BASE = !configured || (window.location.protocol === 'https:' && configured.startsWith('http://'))
   ? ''
   : configured.replace(/\/+$/, '')
 
@@ -29,5 +29,6 @@ export const client = {
   get:    (path)        => request('GET',    path),
   post:   (path, body)  => request('POST',   path, body),
   patch:  (path, body)  => request('PATCH',  path, body),
+  put:    (path, body)  => request('PUT',    path, body),
   delete: (path)        => request('DELETE', path),
 }

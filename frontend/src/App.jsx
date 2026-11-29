@@ -18,6 +18,11 @@ import Inventory       from './pages/admin/Inventory.jsx'
 import Reservations    from './pages/admin/Reservations.jsx'
 import LabChecklist    from './pages/admin/LabChecklist.jsx'
 import FeedbackList    from './pages/admin/FeedbackList.jsx'
+import VerificationPanel from './pages/admin/VerificationPanel.jsx'
+import Requests        from './pages/admin/Requests.jsx'
+import QrTokens        from './pages/admin/QrTokens.jsx'
+import Faces           from './pages/admin/Faces.jsx'
+import Notifications   from './pages/admin/Notifications.jsx'
 
 function App() {
   const { loading } = useContext(AuthContext)
@@ -64,6 +69,21 @@ function App() {
             } />
             <Route path="/admin/checklist" element={
               <ProtectedRoute allowedRoles={['admin']}><LabChecklist /></ProtectedRoute>
+            } />
+            <Route path="/admin/returns" element={
+              <ProtectedRoute allowedRoles={['admin']}><VerificationPanel /></ProtectedRoute>
+            } />
+            <Route path="/admin/requests" element={
+              <ProtectedRoute allowedRoles={['admin']}><Requests /></ProtectedRoute>
+            } />
+            <Route path="/admin/qr-tokens" element={
+              <ProtectedRoute allowedRoles={['admin']}><QrTokens /></ProtectedRoute>
+            } />
+            <Route path="/admin/faces" element={
+              <ProtectedRoute allowedRoles={['admin']}><Faces /></ProtectedRoute>
+            } />
+            <Route path="/admin/notifications" element={
+              <ProtectedRoute allowedRoles={['admin']}><Notifications /></ProtectedRoute>
             } />
             <Route path="/admin/feedback" element={
               <ProtectedRoute allowedRoles={['admin']}><FeedbackList /></ProtectedRoute>

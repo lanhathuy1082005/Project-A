@@ -4,7 +4,20 @@ import { useToast } from '../../components/Toast.jsx'
 import { formatDate } from '../../utils/format.js'
 import Pagination from '../../components/Pagination.jsx'
 import Loading from '../../components/Loading.jsx'
+import * as st from './adminStyles.js'
 
+// Why a return was flagged, in the admin's words.
+const FLAGS = {
+  unsure: 'Scan was not clear',
+  wrong: 'Scan did not match the item',
+  count_mismatch: 'Kit contents differ from checkout',
+  scan_unavailable: 'Returned without a scan',
+}
+
+const counts = (empty, sensor, two) =>
+  empty === null || empty === undefined ? '—' : `${empty} empty · ${sensor} sensor · ${two} 2xsensor`
+
+// Returns waiting for the admin's check. Flagged ones are listed first.
 export default function VerificationPanel() {
   const addToast = useToast()
   const [data, setData] = useState([])
@@ -25,18 +38,10 @@ export default function VerificationPanel() {
 
   useEffect(() => { fetchData() }, [fetchData])
 
-  const handleVerify = async (id) => {
+  const act = async (fn, id, message, tone) => {
     try {
-      await verifyReturnApi(id)
-      addToast('Return verified successfully', 'success')
-      fetchData()
-    } catch (e) { addToast(e.message, 'error') }
-  }
-
-  const handleReport = async (id) => {
-    try {
-      await reportIssueApi(id)
-      addToast('Issue reported, item sent to maintenance', 'info')
+      await fn(id)
+      addToast(message, tone)
       fetchData()
     } catch (e) { addToast(e.message, 'error') }
   }
@@ -44,45 +49,70 @@ export default function VerificationPanel() {
   if (loading && data.length === 0) return <Loading />
 
   return (
-    <div style={{ padding: '40px 48px' }}>
-      <div style={{ marginBottom: '28px' }}>
-        <h1 style={{ fontWeight: 800, fontSize: '2rem', marginBottom: '6px', color: '#111', margin: 0 }}>
-          Verification Panel
-        </h1>
-        <p style={{ fontSize: '14px', color: '#6b7280', marginTop: '6px', marginBottom: 0 }}>
-          Review items pending return verification. Verify or report maintenance issues.
+    <div style={st.page}>
+      <div style={st.header}>
+        <h1 style={st.h1}>Returns to check</h1>
+        <p style={st.lead}>
+          Check each returned unit, then mark it fine (back to Available) or report an issue (Broken).
+          Flagged returns are listed first.
         </p>
       </div>
 
       {data.length === 0 ? (
-        <p style={{ color: '#9ca3af', textAlign: 'center', padding: '48px 0' }}>
-          No pending returns.
-        </p>
+        <p style={st.empty}>No returns waiting.</p>
       ) : (
-        <div style={tableCard}>
+        <div style={st.tableCard}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ backgroundColor: '#f9fafb' }}>
-                <th style={thStyle}>ID</th><th style={thStyle}>User</th>
-                <th style={thStyle}>Item</th><th style={thStyle}>Return Date</th>
-                <th style={thStyle}>Actions</th>
+                <th style={st.th}>ID</th><th style={st.th}>User</th><th style={st.th}>Item</th>
+                <th style={st.th}>Returned</th><th style={st.th}>Flag</th>
+                <th style={st.th}>At checkout</th><th style={st.th}>At return</th>
+                <th style={st.th}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {data.map(r => (
-                <tr key={r.id}>
-                  <td style={tdStyle}><span style={idBadge}>#{r.id}</span></td>
-                  <td style={tdStyle}>{r.user_id}</td>
-                  <td style={{ ...tdStyle, fontWeight: 600, color: '#111' }}>{r.item_name}</td>
-                  <td style={tdStyle}>{formatDate(r.actual_return_date)}</td>
-                  <td style={tdStyle}>
-                    <div style={{ display: 'flex', gap: '6px' }}>
-                      <button onClick={() => handleVerify(r.id)} style={outlineBtn}>✔ Verify</button>
-                      <button onClick={() => handleReport(r.id)} style={dangerBtn}>⚠ Report</button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {data.map((r) => {
+                const isKit = r.kit_type_id !== null
+                const late = r.due_at && new Date(r.actual_return_date) > new Date(r.due_at)
+                return (
+                  <tr key={r.id} style={r.return_flag ? { backgroundColor: '#fff7ed' } : undefined}>
+                    <td style={st.td}><span style={st.idBadge}>#{r.id}</span></td>
+                    <td style={st.td}>{r.user_id}</td>
+                    <td style={{ ...st.td, fontWeight: 600, color: '#111' }}>
+                      {r.item_name}<div style={st.muted}>Unit {r.item_unit_id}</div>
+                    </td>
+                    <td style={st.td}>
+                      {formatDate(r.actual_return_date)}
+                      {late ? <div><span style={st.badge('#fee2e2', '#991b1b')}>Late</span></div> : null}
+                    </td>
+                    <td style={st.td}>
+                      {r.return_flag ? (
+                        <>
+                          <span style={st.badge('#ffedd5', '#9a3412')}>Flagged</span>
+                          <div style={{ ...st.muted, marginTop: 4 }}>{FLAGS[r.return_flag] ?? r.return_flag}</div>
+                        </>
+                      ) : <span style={st.badge('#d1fae5', '#047857')}>OK</span>}
+                    </td>
+                    <td style={st.td}>
+                      {isKit
+                        ? counts(r.checkout_empty, r.checkout_sensor, r.checkout_two_sensor)
+                        : (r.checkout_detected ?? '—')}
+                    </td>
+                    <td style={st.td}>
+                      {isKit
+                        ? counts(r.return_empty, r.return_sensor, r.return_two_sensor)
+                        : (r.return_detected ?? '—')}
+                    </td>
+                    <td style={st.td}>
+                      <div style={st.row}>
+                        <button onClick={() => act(verifyReturnApi, r.id, 'Return checked: unit is Available', 'success')} style={st.okBtn}>✔ Fine</button>
+                        <button onClick={() => act(reportIssueApi, r.id, 'Issue reported: unit marked Broken', 'info')} style={st.dangerBtn}>⚠ Issue</button>
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -91,28 +121,3 @@ export default function VerificationPanel() {
     </div>
   )
 }
-
-const outlineBtn = {
-  padding: '8px 16px', borderRadius: '999px',
-  backgroundColor: 'transparent', color: '#374151',
-  border: '1.5px solid #e5e7eb', fontWeight: 600,
-  fontSize: '13px', cursor: 'pointer', whiteSpace: 'nowrap',
-}
-const dangerBtn = {
-  padding: '8px 16px', borderRadius: '999px',
-  backgroundColor: 'transparent', color: '#dc2626',
-  border: '1.5px solid #fca5a5', fontWeight: 600,
-  fontSize: '13px', cursor: 'pointer', whiteSpace: 'nowrap',
-}
-const thStyle = {
-  textAlign: 'left', padding: '12px 16px',
-  borderBottom: '1px solid #e5e7eb',
-  fontSize: '12px', color: '#6b7280',
-  fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em',
-}
-const tdStyle = {
-  padding: '14px 16px', borderBottom: '1px solid #f3f4f6',
-  fontSize: '14px', color: '#374151',
-}
-const tableCard = { backgroundColor: '#fff', border: '1px solid #e5e7eb', borderRadius: '16px', overflow: 'hidden' }
-const idBadge = { fontSize: '12px', color: '#6b7280', fontWeight: 600 }
