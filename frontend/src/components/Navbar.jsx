@@ -18,7 +18,7 @@ export default function Navbar() {
   const [hoveredLogout, setHoveredLogout] = useState(false)
   const [hoveredToggle, setHoveredToggle] = useState(false)
 
-  if (location.pathname === '/login' || location.pathname === '/face') return null
+  if (['/login', '/face', '/face/register', '/kiosk'].includes(location.pathname)) return null
 
   const handleLogout = async () => {
     try { await logoutApi() } catch { /* ignore */ }

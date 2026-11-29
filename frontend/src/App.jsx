@@ -8,7 +8,8 @@ import Home                                   from './pages/Home.jsx'
 import Login                                  from './pages/Login.jsx'
 import Items                                  from './pages/Items.jsx'
 import History                                from './pages/History.jsx'
-import Face                                   from './pages/Face.jsx'
+import FaceRegister                           from './pages/FaceRegister.jsx'
+import Kiosk                                  from './pages/Kiosk.jsx'
 
 // Admin pages
 import Dashboard       from './pages/admin/Dashboard.jsx'
@@ -30,7 +31,10 @@ function App() {
           <Routes>
             {/* Public */}
             <Route path="/login" element={<Login />} />
-            <Route path="/face"  element={<Face />} />
+            {/* Kiosk tablet pages: kiosk key, no login */}
+            <Route path="/face"          element={<FaceRegister />} />
+            <Route path="/face/register" element={<FaceRegister />} />
+            <Route path="/kiosk"         element={<Kiosk />} />
 
             {/* Protected — any logged-in user */}
             <Route path="/" element={
