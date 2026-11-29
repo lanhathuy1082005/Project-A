@@ -18,24 +18,23 @@
   single use), redeemed in the app's Check in; rows in `attendance` (one per session).
   Admin alerts: 3 failed IDs in a row within 10 min (once per streak), every spoof hit.
 - Web dev server is https (mkcert) and proxies `/api`; leave `VITE_API_URL` empty.
+- Demo: `npm run set-ip` after a network change; `SERVE_WEB=true` + `npm run build:served`
+  serves web + API on one origin (http PORT for phones, https HTTPS_PORT if certs set).
 
 ## Done
 - loan-scan-flow, phase1-fixes, phase2-foundations, phase3-requests (see git log).
 - feature/phase4-attendance (107 backend + 17 Python tests): migrations 017–018 (old
-  attendance rows deleted), face index +
-  /face/identify, kiosk + check-in API, web /kiosk and /face/register, app Check in.
-
-## Now: Phase 5 (admin web + demo), awaiting go-ahead
-- Admin web: React Router + inline styles; keep that. Class creation from the page is
-  broken since Phase 2 (teacher_id now required) — fix first.
-- Order: admin API extras (return counts, units without token, faces list) → pages
-  (classes teacher picker, requests, returns flags/counts, QR tokens, faces,
-  notifications + badge) → optional same-origin serving of the built web app →
-  set-demo-ip script + README startup/firewall steps.
+  attendance rows deleted), face index + /face/identify, kiosk + check-in, app Check in.
+- feature/phase5-admin-demo (119 backend tests): admin web pages (classes teacher picker,
+  requests, returns to check with flags + counts, QR stickers, faces, notifications badge),
+  same-origin serving, set-ip script, README startup steps.
 
 ## Next
+- All five phases are implemented. Next: a full demo run on real devices (phones, tablet,
+  real faces), then merge the phase branches.
 
 ## Open
-- Not yet tried with real faces or a tablet (browser pane does not trust the mkcert CA;
-  https page, proxy and kiosk key checked with curl). Tablet must accept the cert.
+- Not yet tried with real faces, a tablet or a phone camera. Admin pages not seen logged
+  in (no admin password available to the agent); kiosk/registration pages checked.
+- Local .env files still hold old IPs until `npm run set-ip` is run.
 - No delete-account endpoint (call `deleteUserFaces()`).
