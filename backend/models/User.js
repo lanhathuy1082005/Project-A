@@ -26,8 +26,8 @@ export const createUser = async (id, password_hash, role = 'student') => {
   return rows[0];
 };
 
-export const createAttendanceRecord = async (userId, timetableId) => {
-  const { rows } = await pool.query(
+export const createAttendanceRecord = async (userId, timetableId, db = pool) => {
+  const { rows } = await db.query(
     `INSERT INTO attendance (user_id, timetable_id)
      VALUES ($1, $2) 
      RETURNING *`,

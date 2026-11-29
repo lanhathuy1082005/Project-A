@@ -5,6 +5,7 @@ import { AppError }                               from '../utils/AppError.js';
 import { parseQrToken }                           from '../utils/qrParser.js';
 import { scanLog }                                from '../utils/scanLog.js';
 import { requireBorrowBasis }                     from './borrowRules.js';
+import { adminIds, formatLabTime, notify }        from './notifications.js';
 import { callKitModel, callSingleModel }          from './scanModelClient.js';
 import { evaluateSingle, isKitBorrowable,
          kitReturnFlag, singleReturnFlag }        from './scanRules.js';
@@ -277,6 +278,70 @@ export const verifySingleFrame = async (body, user_id) => {
   };
 };
 
+const classTeacher = async (db, timetableId) => {
+  if (!timetableId) return null;
+  const { rows } = await db.query('SELECT teacher_id FROM timetable WHERE id = $1', [timetableId]);
+  return rows[0]?.teacher_id ?? null;
+};
+
+const notifyBorrowed = async (client, { reservation, unit, userId, basis }) => {
+  const due = formatLabTime(reservation.due_at);
+  const data = { reservation_id: reservation.id, item_unit_id: unit.item_unit_id, due_at: reservation.due_at };
+  await notify(client, [userId], {
+    type: 'borrowed', title: `You borrowed ${unit.item_name}`,
+    body: `Unit ${unit.item_unit_id}. Return it by ${due}.`, data,
+  });
+  const teacher = await classTeacher(client, basis.timetableId);
+  if (teacher && teacher !== userId) {
+    await notify(client, [teacher], {
+      type: 'student_borrowed', title: `${userId} borrowed ${unit.item_name}`,
+      body: `Unit ${unit.item_unit_id}, due ${due}.`, data: { ...data, student_id: userId },
+    });
+  }
+  await notify(client, await adminIds(client), {
+    type: 'admin_borrowed', title: `${userId} borrowed ${unit.item_name}`,
+    body: `Unit ${unit.item_unit_id} at ${formatLabTime(reservation.borrow_date ?? new Date())}, due ${due}`
+      + (basis.kind === 'permission' ? ' (approved request)' : '') + '.',
+    data: { ...data, user_id: userId },
+  });
+};
+
+const FLAG_TEXT = {
+  unsure: 'the return scan was not clear',
+  wrong: 'the return scan did not match',
+  count_mismatch: 'kit contents differ from checkout',
+  scan_unavailable: 'returned without a scan',
+};
+
+const notifyReturned = async (client, { closed, unit, userId }) => {
+  const late = new Date(closed.actual_return_date) > new Date(closed.due_at);
+  const data = {
+    reservation_id: closed.id, item_unit_id: unit.item_unit_id,
+    late, return_flag: closed.return_flag,
+  };
+  const timing = late ? `late (due ${formatLabTime(closed.due_at)})` : 'on time';
+  await notify(client, [userId], {
+    type: 'returned', title: `You returned ${unit.item_name} ${late ? 'late' : 'on time'}`,
+    body: closed.return_flag
+      ? `The lab admin will check it because ${FLAG_TEXT[closed.return_flag]}.`
+      : 'The lab admin will check it shortly.',
+    data,
+  });
+  const teacher = await classTeacher(client, closed.timetable_id);
+  if (teacher && teacher !== userId) {
+    await notify(client, [teacher], {
+      type: 'student_returned', title: `${userId} returned ${unit.item_name} ${timing}`,
+      data: { ...data, student_id: userId },
+    });
+  }
+  await notify(client, await adminIds(client), {
+    type: 'return_check', title: `Check return: ${unit.item_name} unit ${unit.item_unit_id}`,
+    body: `${userId} returned it ${timing}`
+      + (closed.return_flag ? `; flagged: ${FLAG_TEXT[closed.return_flag]}` : '') + '.',
+    data: { ...data, user_id: userId },
+  });
+};
+
 export const makeReservation = async ({ qr_text, kit_unit_id, kit_scan_id, single_scan_id }, user_id) => {
   const kitScanId = optionalId(kit_scan_id, 'kit_scan_id');
   const singleScanId = optionalId(single_scan_id, 'single_scan_id');
@@ -351,6 +416,8 @@ export const makeReservation = async ({ qr_text, kit_unit_id, kit_scan_id, singl
       `UPDATE item_units SET status = 'Borrowed' WHERE id = $1`,
       [unit.item_unit_id],
     );
+
+    await notifyBorrowed(client, { reservation, unit, userId: user_id, basis });
 
     await client.query('COMMIT');
     return reservation;
@@ -449,6 +516,8 @@ export const returnItem = async (
       [unit.item_unit_id],
     );
 
+    await notifyReturned(client, { closed: closed[0], unit, userId: user_id });
+
     await client.query('COMMIT');
     return closed[0];
   } catch (err) {
@@ -480,5 +549,47 @@ export const registerUnitQrToken = async (itemUnitId, { qr }) => {
     if (error.code === '23505')
       throw new AppError('This QR code is already registered to another unit', 409);
     throw error;
+  }
+};
+
+// Admin check after a return: approve (unit back to Available) or report an issue
+// (unit Broken). One transaction; a flagged return tells the borrower the outcome.
+export const resolveReturn = async (reservationId, { approved }) => {
+  const id = positiveId(reservationId, 'reservation id');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `UPDATE reservations SET approved = $2
+        WHERE id = $1 AND approved IS NULL AND actual_return_date IS NOT NULL
+        RETURNING *`,
+      [id, approved],
+    );
+    const reservation = rows[0];
+    if (!reservation) throw new AppError('Reservation not found or already processed', 400);
+    const { rows: unitRows } = await client.query(
+      `UPDATE item_units iu SET status = $2
+         FROM items i
+        WHERE iu.id = $1 AND i.id = iu.item_id
+        RETURNING iu.id, i.name AS item_name`,
+      [reservation.item_unit_id, approved ? 'Available' : 'Broken'],
+    );
+    if (reservation.return_flag) {
+      await notify(client, [reservation.user_id], {
+        type: 'return_resolved',
+        title: `Your return of ${unitRows[0]?.item_name ?? 'an item'} was checked`,
+        body: approved
+          ? 'The lab admin checked it and everything is fine.'
+          : 'The lab admin found a problem with it and may contact you.',
+        data: { reservation_id: reservation.id, approved, return_flag: reservation.return_flag },
+      });
+    }
+    await client.query('COMMIT');
+    return reservation;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
   }
 };

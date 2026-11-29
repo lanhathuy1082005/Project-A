@@ -11,6 +11,7 @@ import unitRoutes            from './routes/units.routes.js';
 import timetableRoutes       from './routes/timetable.routes.js';
 import feedbackRoutes        from './routes/feedback.routes.js';
 import adminRoutes           from './routes/admin.routes.js';
+import notificationRoutes    from './routes/notification.routes.js';
 
 const app  = express();
 
@@ -58,6 +59,7 @@ app.use('/api/units',        unitRoutes);
 app.use('/api/timetable',    timetableRoutes);
 app.use('/api/feedback',     feedbackRoutes);
 app.use('/api/admin',        adminRoutes);
+app.use('/api/notifications', notificationRoutes);
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));

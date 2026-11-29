@@ -4,13 +4,13 @@ import { getAllItems, addItem, updateItem, deleteItem,
          getAllItemUnits, addItemUnit, updateItemUnit, deleteItemUnit,
          getInventoryStats, getLabChecklist }           from '../models/Item.js';
 import { getAllReservations, getReservationById,
-         getPendingReturns, markApproved, markMaintenance,
+         getPendingReturns,
          getReservationLogs, getDashboardStats }        from '../models/Reservation.js';
 import { getAllLabs }                                    from '../models/Lab.js';
 import { getAllCourses }                                 from '../models/Course.js';
 import { getAllFeedback }                                from '../models/Feedback.js';
 import { AppError }                                      from '../utils/AppError.js';
-import { registerUnitQrToken }                           from '../services/ReservationService.js';
+import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
 import { getUserFace }                                   from '../services/faceStorage.js';
 import { getMockTeachers }                               from '../services/mockDirectory.js';
 import fs                                                from 'fs';
@@ -223,28 +223,14 @@ export const handleGetPendingReturns = async (req, res, next) => {
 
 export const handleVerifyReturn = async (req, res, next) => {
   try {
-    const id = parseInt(req.params.id);
-    const result = await markApproved(id);
-    if (!result) throw new AppError('Reservation not found or already processed', 400);
-    // Update item_unit status back to Available
-    const reservation = await getReservationById(id);
-    if (reservation) {
-      await updateItemUnit(reservation.item_unit_id, null, 'Available');
-    }
+    const result = await resolveReturn(req.params.id, { approved: true });
     return res.json({ message: 'Return verified', data: result });
   } catch (err) { next(err); }
 };
 
 export const handleReportIssue = async (req, res, next) => {
   try {
-    const id = parseInt(req.params.id);
-    const result = await markMaintenance(id);
-    if (!result) throw new AppError('Reservation not found or already processed', 400);
-    // Update item_unit status to Maintenance
-    const reservation = await getReservationById(id);
-    if (reservation) {
-      await updateItemUnit(reservation.item_unit_id, null, 'Broken');
-    }
+    const result = await resolveReturn(req.params.id, { approved: false });
     return res.json({ message: 'Issue reported, item marked as Broken', data: result });
   } catch (err) { next(err); }
 };

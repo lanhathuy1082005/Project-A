@@ -4,6 +4,8 @@ import crypto from 'crypto';
 import { getUserByUserId, createUser, createAttendanceRecord, getValidTimetableForUser } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { getMockUser } from './mockDirectory.js';
+import { pool } from '../config/db.js';
+import { formatLabTime, notify } from './notifications.js';
 import { postFace, requireGoodFace } from './faceClient.js';
 import { saveTempCapture, discardTempCapture, getUserFace, hasUserFace,
          storeUserFace } from './faceStorage.js';
@@ -151,7 +153,23 @@ export const consumeTokenForAttendanceCheck = async (id, token) => {
   const timetable = await getValidTimetableForUser(id);
   if (!timetable) throw new AppError('No active class found for current time', 400);
 
-  const record = await createAttendanceRecord(id, timetable.id);
+  const client = await pool.connect();
+  let record;
+  try {
+    await client.query('BEGIN');
+    record = await createAttendanceRecord(id, timetable.id, client);
+    await notify(client, [id], {
+      type: 'attendance_recorded', title: 'Attendance recorded',
+      body: `Checked in at ${formatLabTime(record.checked_in_at)}.`,
+      data: { attendance_id: record.id, timetable_id: timetable.id },
+    });
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
   console.log(`[AttendanceCheck] Record created:`, record);
   return record;
 };

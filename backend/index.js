@@ -6,6 +6,7 @@ import fs         from 'fs';
 import app, { allowedOrigins } from './app.js';
 import { pruneOrphanFaceFiles } from './services/faceStorage.js';
 import { syncMockClasses } from './services/classSync.js';
+import { startNotificationJob } from './services/notificationJob.js';
 
 const PORT = process.env.PORT || 3000;
 
@@ -13,6 +14,9 @@ const PORT = process.env.PORT || 3000;
 syncMockClasses()
   .then((count) => console.log(`  Synced ${count} class slot(s) from the directory`))
   .catch((error) => console.error('Class sync failed:', error.message));
+
+// Overdue / due soon / class soon notifications, every minute.
+startNotificationJob();
 
 // Face files whose account is gone, and stale temp captures.
 pruneOrphanFaceFiles()
