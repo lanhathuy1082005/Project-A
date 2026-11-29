@@ -27,9 +27,11 @@ from deepface          import DeepFace
 if __package__:
     from .scan_service import router as scan_router, load_scan_models
     from .face_checks import evaluate_faces
+    from .face_index import FaceIndex
 else:
     from scan_service import router as scan_router, load_scan_models
     from face_checks import evaluate_faces
+    from face_index import FaceIndex
 
 log = logging.getLogger("uvicorn.error")
 
@@ -50,6 +52,11 @@ FACE_MIN_SIZE_PX = int(os.getenv("FACE_MIN_SIZE_PX", "112"))          # ArcFace 
 FACE_MIN_DETECTION_CONFIDENCE = float(os.getenv("FACE_MIN_DETECTION_CONFIDENCE", "0.9"))
 FACE_ANTI_SPOOFING = os.getenv("FACE_ANTI_SPOOFING", "true").lower() == "true"
 FACE_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+# 1:N identification at the kiosk: nearest face must be under the threshold and
+# beat the second-best by the margin (cosine distance on ArcFace embeddings).
+FACE_IDENTIFY_THRESHOLD = float(os.getenv("FACE_IDENTIFY_THRESHOLD", "0.5"))
+FACE_IDENTIFY_MARGIN = float(os.getenv("FACE_IDENTIFY_MARGIN", "0.08"))
+FACE_INDEX = FaceIndex()
 
 
 # ── App ───────────────────────────────────────────────────────────────────────
@@ -72,6 +79,7 @@ async def lifespan(app: FastAPI):
         log.warning("Face anti-spoofing is OFF (FACE_ANTI_SPOOFING=false)")
     # Fails startup on a missing checkpoint or a class map that does not match it.
     load_scan_models()
+    build_face_index()
     yield
 
 
@@ -206,7 +214,8 @@ class FaceService:
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "faces_dir": str(FACES_DIR), "anti_spoofing": FACE_ANTI_SPOOFING}
+    return {"status": "ok", "faces_dir": str(FACES_DIR), "anti_spoofing": FACE_ANTI_SPOOFING,
+            "indexed_faces": len(FACE_INDEX)}
 
 
 @app.post("/face/check", response_model=FaceCheckResponse)
@@ -236,6 +245,82 @@ def verify_face(req: VerifyRequest):
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(e))
     except Exception as e:
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"Server error: {e}")
+
+
+# ── Face index (kiosk identification) ────────────────────────────────────────
+
+def embed(image) -> np.ndarray:
+    """ArcFace embedding of the (single) face in an image array or file path."""
+    reps = DeepFace.represent(
+        img_path=image if isinstance(image, np.ndarray) else str(image),
+        model_name=FaceService.MODEL,
+        detector_backend=FaceService.DETECTOR,
+        enforce_detection=False,
+        align=True,
+    )
+    if not reps:
+        raise ValueError("no face embedding")
+    return np.asarray(reps[0]["embedding"], dtype=np.float32)
+
+
+def build_face_index() -> None:
+    """Embeds every registered face once at startup."""
+    names = sorted(p.name for p in FACES_DIR.iterdir() if FACE_FILE_NAME.fullmatch(p.name))
+    for name in names:
+        try:
+            FACE_INDEX.put(name, embed(FACES_DIR / name))
+        except Exception as error:  # one bad file must not stop the service
+            log.warning("[face] could not index %s: %s", name, error)
+    log.info("[face] index ready: %d of %d registered face(s)", len(FACE_INDEX), len(names))
+
+
+class IndexRequest(BaseModel):
+    reference_file: str
+
+
+class IdentifyRequest(BaseModel):
+    image_b64: str
+
+
+class IdentifyResponse(BaseModel):
+    match:           Optional[str]    # reference file name of the matched face
+    distance:        Optional[float]
+    second_distance: Optional[float]
+    threshold:       float
+    margin:          float
+    reason:          Optional[str]    # no_match | ambiguous
+
+
+@app.post("/face/index/add")
+def index_add(req: IndexRequest):
+    """Called by Express right after a face is registered."""
+    path = FaceService.reference_path(req.reference_file)
+    if not path.exists():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Registered face file is missing")
+    FACE_INDEX.put(req.reference_file, embed(path))
+    return {"indexed": len(FACE_INDEX)}
+
+
+@app.post("/face/index/remove")
+def index_remove(req: IndexRequest):
+    """Called by Express when a face is cleared or its account deleted."""
+    FaceService.reference_path(req.reference_file)  # validates the name
+    return {"removed": FACE_INDEX.remove(req.reference_file), "indexed": len(FACE_INDEX)}
+
+
+@app.post("/face/identify", response_model=IdentifyResponse)
+def identify(req: IdentifyRequest):
+    """
+    Who is this? The probe must pass the face rules first (422 {reason, message},
+    including reason 'spoof'); then the nearest registered face is returned only
+    if it is close enough and clearly better than the runner-up.
+    """
+    probe = decode_face_image(req.image_b64)
+    require_good_face(probe)
+    result = FACE_INDEX.identify(embed(probe), FACE_IDENTIFY_THRESHOLD, FACE_IDENTIFY_MARGIN)
+    log.info("[face] identify match=%s d=%s second=%s reason=%s",
+             result["match"], result["distance"], result["second_distance"], result["reason"])
+    return result
 
 
 app.include_router(scan_router)
