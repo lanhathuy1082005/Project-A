@@ -7,6 +7,7 @@ import app, { allowedOrigins } from './app.js';
 import { pruneOrphanFaceFiles } from './services/faceStorage.js';
 import { syncMockClasses } from './services/classSync.js';
 import { startNotificationJob } from './services/notificationJob.js';
+import { pruneUnattachedPdfs } from './services/requestFiles.js';
 
 const PORT = process.env.PORT || 3000;
 
@@ -17,6 +18,9 @@ syncMockClasses()
 
 // Overdue / due soon / class soon notifications, every minute.
 startNotificationJob();
+
+// Request PDFs uploaded but never attached, older than a day.
+pruneUnattachedPdfs().catch((error) => console.error('PDF sweep failed:', error.message));
 
 // Face files whose account is gone, and stale temp captures.
 pruneOrphanFaceFiles()
