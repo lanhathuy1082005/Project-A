@@ -145,6 +145,9 @@ export const startFakeModel = async () => {
     single: () => singleResult(),
     faceCheck: () => faceCheckResult(),
     faceVerify: () => ({ verified: true, distance: 0.21, threshold: 0.5 }),
+    faceIdentify: () => ({ match: null, distance: 0.9, second_distance: null, threshold: 0.5, margin: 0.08, reason: 'no_match' }),
+    faceIndexAdd: () => ({ indexed: 1 }),
+    faceIndexRemove: () => ({ removed: true, indexed: 0 }),
     delayMs: 0,
   };
   const routes = {
@@ -152,6 +155,9 @@ export const startFakeModel = async () => {
     '/scan-frames/single': () => state.single,
     '/face/check': () => state.faceCheck,
     '/face/verify': () => state.faceVerify,
+    '/face/identify': () => state.faceIdentify,
+    '/face/index/add': () => state.faceIndexAdd,
+    '/face/index/remove': () => state.faceIndexRemove,
   };
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -175,6 +181,8 @@ export const startFakeModel = async () => {
 };
 
 // ── App + HTTP client ────────────────────────────────────────────────────────
+export const KIOSK_KEY = 'test-kiosk-key';
+
 export const startApp = async (modelUrl) => {
   process.env.DB_NAME = TEST_DB;
   delete process.env.SSL_KEY_PATH;   // plain-HTTP test server: session cookie must not be Secure
@@ -183,6 +191,7 @@ export const startApp = async (modelUrl) => {
   process.env.SCAN_DEBUG = process.env.TEST_SCAN_DEBUG ?? 'false'; // dev .env may turn it on
   process.env.SCAN_MODEL_URL = modelUrl;
   process.env.FACE_API_URL = modelUrl;
+  process.env.KIOSK_KEY = KIOSK_KEY;
   // Face images go to a throwaway folder, never the dev storage.
   process.env.FACE_STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-faces-'));
   process.env.REQUEST_FILES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-requests-'));
@@ -197,12 +206,13 @@ export const startApp = async (modelUrl) => {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  const request = async (method, url, body, cookie) => {
+  const request = async (method, url, body, cookie, headers = {}) => {
     const response = await fetch(`${base}${url}`, {
       method,
       headers: {
         ...(body ? { 'Content-Type': 'application/json' } : {}),
         ...(cookie ? { Cookie: cookie } : {}),
+        ...headers,
       },
       body: body ? JSON.stringify(body) : undefined,
     });

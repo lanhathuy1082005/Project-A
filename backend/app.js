@@ -14,6 +14,7 @@ import adminRoutes           from './routes/admin.routes.js';
 import notificationRoutes    from './routes/notification.routes.js';
 import requestRoutes         from './routes/request.routes.js';
 import itemRoutes            from './routes/item.routes.js';
+import { kioskRouter, attendanceRouter } from './routes/attendance.routes.js';
 
 const app  = express();
 
@@ -30,7 +31,7 @@ app.use(cors({
   },
   credentials:         true,
   methods:             ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders:      ['Content-Type', 'Authorization'],
+  allowedHeaders:      ['Content-Type', 'Authorization', 'X-Kiosk-Key'],
   exposedHeaders:      ['X-Total-Count'],
   optionsSuccessStatus: 200,             
 }));
@@ -64,6 +65,8 @@ app.use('/api/admin',        adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/requests',     requestRoutes);
 app.use('/api/items',        itemRoutes);
+app.use('/api/kiosk',        kioskRouter);
+app.use('/api/attendance',   attendanceRouter);
 
 // ─── Health check ─────────────────────────────────────────────────────────────
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));

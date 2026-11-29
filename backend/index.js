@@ -8,6 +8,7 @@ import { pruneOrphanFaceFiles } from './services/faceStorage.js';
 import { syncMockClasses } from './services/classSync.js';
 import { startNotificationJob } from './services/notificationJob.js';
 import { pruneUnattachedPdfs } from './services/requestFiles.js';
+import { pruneAttendanceTokens } from './services/attendanceService.js';
 
 const PORT = process.env.PORT || 3000;
 
@@ -21,6 +22,7 @@ startNotificationJob();
 
 // Request PDFs uploaded but never attached, older than a day.
 pruneUnattachedPdfs().catch((error) => console.error('PDF sweep failed:', error.message));
+pruneAttendanceTokens().catch((error) => console.error('Token sweep failed:', error.message));
 
 // Face files whose account is gone, and stale temp captures.
 pruneOrphanFaceFiles()

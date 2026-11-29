@@ -11,7 +11,7 @@ import { getAllCourses }                                 from '../models/Course.
 import { getAllFeedback }                                from '../models/Feedback.js';
 import { AppError }                                      from '../utils/AppError.js';
 import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
-import { getUserFace }                                   from '../services/faceStorage.js';
+import { getUserFace, deleteUserFaces }                  from '../services/faceStorage.js';
 import { getMockTeachers }                               from '../services/mockDirectory.js';
 import { updateUnitAndNotify }                           from '../services/watchService.js';
 import fs                                                from 'fs';
@@ -179,6 +179,15 @@ export const handleGetUserFace = async (req, res, next) => {
       'X-Content-Type-Options': 'nosniff',
     });
     return res.send(image);
+  } catch (err) { next(err); }
+};
+
+// Clears a registered face so the person can register again at the kiosk.
+export const handleDeleteUserFace = async (req, res, next) => {
+  try {
+    const removed = await deleteUserFaces(req.params.id);
+    if (!removed) throw new AppError('No face is registered for this user', 404);
+    return res.json({ message: 'Face cleared; the person can register again' });
   } catch (err) { next(err); }
 };
 

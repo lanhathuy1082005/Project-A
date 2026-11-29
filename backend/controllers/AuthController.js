@@ -2,7 +2,6 @@ import {
   loginUserService,
   captureFace,
   consumeTokenForFaceRegistration,
-  consumeTokenForAttendanceCheck,
   checkStudentForFaceScan,
 } from '../services/AuthService.js';
 import { AppError } from '../utils/AppError.js';
@@ -50,8 +49,8 @@ export const handleCheckStudentId = async (req, res, next) => {
   try {
     const { id, mode } = req.body;
     if (!id || !mode) throw new AppError('id and mode are required', 400);
-    const { id: studentId } = await checkStudentForFaceScan(id, mode);
-    return res.status(200).json({ ok: true, studentId });
+    const { id: studentId, role } = await checkStudentForFaceScan(id, mode);
+    return res.status(200).json({ ok: true, studentId, role });
   } catch (err) { next(err); }
 };
 
@@ -63,16 +62,14 @@ export const handleFaceVerification = async (req, res, next) => {
   }
 
   try {
-    if (mode === 'face-registration') {
-      await consumeTokenForFaceRegistration(user_id, faceToken);
-      return res.status(200).json({ message: 'Face registration successful' });
-    }
-
-    if (mode === 'attendance-check') {
-      const record = await consumeTokenForAttendanceCheck(user_id, faceToken);
-      return res.status(200).json({ message: 'Attendance check-in successful', data: record });
-    }
-
-    throw new AppError('Invalid mode', 400);
+    if (mode !== 'face-registration')
+      throw new AppError('Attendance check-in now uses the attendance kiosk', 400);
+    const { indexed } = await consumeTokenForFaceRegistration(user_id, faceToken);
+    return res.status(200).json({
+      message: indexed
+        ? 'Face registration successful'
+        : 'Face saved. Recognition starts after the face service restarts.',
+      indexed,
+    });
   } catch (err) { next(err); }
 };

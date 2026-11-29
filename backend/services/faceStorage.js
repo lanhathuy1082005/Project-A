@@ -6,6 +6,8 @@ import fs     from 'fs';
 import path   from 'path';
 import { fileURLToPath } from 'url';
 import { pool } from '../config/db.js';
+import { AppError } from '../utils/AppError.js';
+import { postFace } from './faceClient.js';
 
 const BACKEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FILE_NAME = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
@@ -45,7 +47,8 @@ export const getUserFace = async (userId) => {
 export const hasUserFace = async (userId) => (await getUserFace(userId)) !== null;
 
 // Moves a temp capture into place as the user's face (replacing an older one).
-export const storeUserFace = async (userId, tempFile) => {
+// replace: false refuses if the user already has a face (409) instead of swapping it.
+export const storeUserFace = async (userId, tempFile, { replace = true } = {}) => {
   await ensureDirs();
   const fileName = `${crypto.randomUUID()}.jpg`;
   const dest = faceFilePath(fileName);
@@ -58,6 +61,8 @@ export const storeUserFace = async (userId, tempFile) => {
       'SELECT file_name FROM user_faces WHERE user_id = $1 FOR UPDATE', [userId],
     );
     previous = rows[0]?.file_name ?? null;
+    if (previous && !replace)
+      throw new AppError('A face is already registered for this id. Ask the lab admin to clear it first.', 409);
     await client.query(
       `INSERT INTO user_faces (user_id, file_name) VALUES ($1, $2)
        ON CONFLICT (user_id) DO UPDATE SET file_name = EXCLUDED.file_name, created_at = NOW()`,
@@ -80,7 +85,11 @@ export const deleteUserFaces = async (userId) => {
   const { rows } = await pool.query(
     'DELETE FROM user_faces WHERE user_id = $1 RETURNING file_name', [userId],
   );
-  for (const row of rows) await unlinkQuietly(faceFilePath(row.file_name));
+  for (const row of rows) {
+    await unlinkQuietly(faceFilePath(row.file_name));
+    // Best effort: the face service also drops files it no longer finds at restart.
+    await postFace('/face/index/remove', { reference_file: row.file_name }).catch(() => {});
+  }
   return rows.length;
 };
 

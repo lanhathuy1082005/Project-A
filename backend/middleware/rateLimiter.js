@@ -20,7 +20,8 @@ export const apiLimiter = rateLimit({
   windowMs:        Number(process.env.API_RATE_LIMIT_WINDOW_MS) || 60 * 1000,
   max:             Number(process.env.API_RATE_LIMIT_MAX) || 60,
   keyGenerator:    userOrIpKey,
-  skip:            (req) => req.path.startsWith('/reservations/scan-frame/'),
+  // Scan frames and kiosk frames have their own limiters.
+  skip:            (req) => req.path.startsWith('/reservations/scan-frame/') || req.path.startsWith('/kiosk/'),
   message:         { message: 'Too many requests. Please try again later.' },
   standardHeaders: true,
   legacyHeaders:   false,
