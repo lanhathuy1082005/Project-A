@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -34,8 +41,16 @@ import { AppButton } from '@/components/ui/AppButton';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Colors, Spacing } from '@/constants/theme';
 import { parseQrToken } from '@/utils/qr';
+import { useCameraOwnership } from './cameraOwner';
+
+export interface QRScannerHandle {
+  // Stops the capture loop, waits for a photo that is still being taken, then
+  // turns the camera off. Call before closing the screen that hosts the scanner.
+  stop: () => Promise<void>;
+}
 
 interface QRScannerProps {
+  ref?: Ref<QRScannerHandle>;
   purpose: ScanPurpose;
   // Required for returns: the loan being closed. A single item's scanned QR must be
   // its unit; a kit is checked by contents only, so the camera starts counting at once.
@@ -107,6 +122,15 @@ function chooseFullResolutionSize(sizes: string[]): string | null {
     ?.value ?? null;
 }
 
+const CAPTURE_SETTLE_LIMIT_MS = 3000;
+
+// Renders nothing; tells the parent when the camera it sits next to unmounts, so a
+// remounted camera is never treated as ready before it reports onCameraReady again.
+function OnUnmount({ run }: { run: () => void }) {
+  useEffect(() => () => run(), [run]);
+  return null;
+}
+
 async function removeTemporaryCapture(picture: CameraCapturedPicture) {
   if (Platform.OS === 'web' || !picture.uri.startsWith('file://')) return;
   const file = new File(picture.uri);
@@ -139,6 +163,7 @@ function scanIdOf(frame: FrameResult): number | null {
 }
 
 export function QRScanner({
+  ref,
   purpose,
   reservation,
   actionLabel,
@@ -167,7 +192,14 @@ export function QRScanner({
   const [pictureSize, setPictureSize] = useState<string | undefined>();
   const [fullResolutionSize, setFullResolutionSize] = useState<string | null>(null);
   const [cameraKey, setCameraKey] = useState(0);
+  const [capturing, setCapturing] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const cameraRef = useRef<CameraView>(null);
+  // A photo the native camera is still taking, and the frame request in flight.
+  const captureInFlight = useRef<Promise<unknown> | null>(null);
+  const frameAbort = useRef<AbortController | null>(null);
+  // Set while the loop must not start another capture (cancel, reset, stop).
+  const halted = useRef(false);
   const cameraSizesLoaded = useRef(false);
   const permissionRequested = useRef(false);
   const targetRef = useRef<ScanTarget | null>(initialTarget);
@@ -321,12 +353,21 @@ export function QRScanner({
     const captureFrame = async (): Promise<string> => {
       const camera = cameraRef.current;
       if (!camera) throw new Error('Camera is not ready.');
-      const picture = await camera.takePictureAsync({
+      const pending = camera.takePictureAsync({
         quality: official ? 0.9 : 0.25,
         base64: true,
         exif: false,
         shutterSound: false,
       });
+      captureInFlight.current = pending;
+      setCapturing(true);
+      let picture: CameraCapturedPicture;
+      try {
+        picture = await pending;
+      } finally {
+        if (captureInFlight.current === pending) captureInFlight.current = null;
+        setCapturing(false);
+      }
       try {
         if (!picture.base64) throw new Error('Camera did not provide image data.');
         return picture.base64;
@@ -337,6 +378,7 @@ export function QRScanner({
 
     const sendFrame = async (imageB64: string): Promise<FrameResult> => {
       controller = new AbortController();
+      frameAbort.current = controller;
       let timedOut = false;
       const timeout = setTimeout(() => {
         timedOut = true;
@@ -361,6 +403,7 @@ export function QRScanner({
       } finally {
         clearTimeout(timeout);
         controller = null;
+        frameAbort.current = null;
       }
     };
 
@@ -382,11 +425,13 @@ export function QRScanner({
     };
 
     const run = async () => {
-      while (!cancelled) {
+      while (!cancelled && !halted.current) {
         const startedAt = Date.now();
         try {
-          const frame = await sendFrame(await captureFrame());
-          if (cancelled) return;
+          const imageB64 = await captureFrame();
+          if (cancelled || halted.current) return;
+          const frame = await sendFrame(imageB64);
+          if (cancelled || halted.current) return;
           setLatest(frame);
           setScanError(null);
           setModelUnavailable(false);
@@ -408,7 +453,7 @@ export function QRScanner({
             return;
           }
         } catch (requestError) {
-          if (cancelled) return;
+          if (cancelled || halted.current) return;
           consecutive = 0;
           setConsecutiveSuccesses(0);
           setModelUnavailable(isModelUnavailable(requestError));
@@ -444,7 +489,32 @@ export function QRScanner({
     });
   };
 
-  const resetScanner = () => {
+  // Halts the loop and waits (bounded) for a photo the camera is still taking, so the
+  // native camera is never torn down mid-capture.
+  const haltCapture = useCallback(async () => {
+    halted.current = true;
+    frameAbort.current?.abort();
+    const pending = captureInFlight.current;
+    if (pending) {
+      await Promise.race([
+        pending.catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, CAPTURE_SETTLE_LIMIT_MS)),
+      ]);
+    }
+  }, []);
+
+  useImperativeHandle(ref, () => ({
+    stop: async () => {
+      await haltCapture();
+      setStopped(true);
+    },
+  }), [haltCapture]);
+
+  const markCameraGone = useCallback(() => setCameraReady(false), []);
+
+  const resetScanner = async () => {
+    await haltCapture();
+    halted.current = false;
     // A kit return goes straight back to counting; everything else back to the QR/list step.
     targetRef.current = initialTarget;
     setTarget(initialTarget);
@@ -455,6 +525,7 @@ export function QRScanner({
     setModelUnavailable(false);
     setCameraError(null);
     setCameraReady(false);
+    setCameraKey((key) => key + 1); // fresh camera session
     setPhase(initialTarget ? 'polling' : 'scanning');
     if (purpose === 'checkout' && mode === 'kit') void loadKits();
   };
@@ -472,14 +543,18 @@ export function QRScanner({
     setCameraKey((key) => key + 1);
   };
 
-  const cameraVisible =
+  const wantsCamera =
     permission?.granted === true
     && cameraError === null
     && isFocused
     && appActive
     && !busy
     && !kitPickerVisible
-    && phase !== 'complete';
+    && phase !== 'complete'
+    && !stopped;
+  // Keep the camera mounted until a photo in progress has finished, even if the
+  // screen just lost focus; then release it.
+  const cameraVisible = useCameraOwnership(wantsCamera || capturing);
   const showPermissionFallback =
     permission?.granted !== true || permissionError !== null || cameraError !== null;
 
@@ -582,7 +657,7 @@ export function QRScanner({
           <CameraView
             key={cameraKey}
             ref={cameraRef}
-            active={appActive && isFocused}
+            active={cameraVisible}
             barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
             // The loop takes a photo every ~0.5 s: no screen flash, no torch.
             animateShutter={false}
@@ -604,6 +679,7 @@ export function QRScanner({
               <Text style={styles.guideText}>{guideText}</Text>
             </View>
           </CameraView>
+          <OnUnmount key={cameraKey} run={markCameraGone} />
           {!cameraReady || phase === 'resolving' ? (
             <View style={styles.cameraLoading}>
               <ActivityIndicator accessibilityLabel="Preparing camera" />
@@ -666,7 +742,7 @@ export function QRScanner({
               variant="secondary"
             />
           ) : null}
-          <AppButton label="Cancel" onPress={resetScanner} disabled={busy} variant="secondary" />
+          <AppButton label="Cancel" onPress={() => void resetScanner()} disabled={busy} variant="secondary" />
         </View>
       ) : null}
 
@@ -706,7 +782,7 @@ export function QRScanner({
               variant="secondary"
             />
           ) : null}
-          <AppButton label="Scan again" onPress={resetScanner} disabled={busy} variant="secondary" />
+          <AppButton label="Scan again" onPress={() => void resetScanner()} disabled={busy} variant="secondary" />
         </View>
       ) : null}
 

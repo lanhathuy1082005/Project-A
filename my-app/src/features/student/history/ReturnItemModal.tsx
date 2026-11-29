@@ -1,10 +1,11 @@
+import { useRef, useState } from 'react';
 import { Modal, ScrollView, Text, View } from 'react-native';
 import type {
   Reservation,
   ScanConfirmation,
 } from '@/api/reservation.api';
 import { AppButton } from '@/components/ui/AppButton';
-import { QRScanner } from '@/components/QRScanner';
+import { QRScanner, type QRScannerHandle } from '@/components/QRScanner';
 import { historyStyles } from './history.styles';
 
 interface ReturnItemModalProps {
@@ -24,10 +25,26 @@ export function ReturnItemModal({
   onCancel,
   onConfirm,
 }: ReturnItemModalProps) {
+  const scannerRef = useRef<QRScannerHandle>(null);
+  const [closing, setClosing] = useState(false);
+
+  // Let the scanner finish any photo in progress before the modal (and its camera)
+  // unmounts; closing mid-capture left the next camera black.
+  const close = async () => {
+    if (closing || submitting) return;
+    setClosing(true);
+    try {
+      await scannerRef.current?.stop();
+    } finally {
+      setClosing(false);
+      onCancel();
+    }
+  };
+
   return (
     <Modal
       animationType="fade"
-      onRequestClose={onCancel}
+      onRequestClose={() => void close()}
       transparent
       visible={visible}
     >
@@ -46,6 +63,7 @@ export function ReturnItemModal({
           ) : null}
           {visible && reservation ? (
             <QRScanner
+              ref={scannerRef}
               purpose="return"
               reservation={{
                 id: reservation.id,
@@ -61,9 +79,9 @@ export function ReturnItemModal({
           ) : null}
           <View style={historyStyles.actions}>
             <AppButton
-              label="Cancel"
-              onPress={onCancel}
-              disabled={submitting}
+              label={closing ? 'Closing...' : 'Cancel'}
+              onPress={() => void close()}
+              disabled={submitting || closing}
               variant="secondary"
             />
           </View>
