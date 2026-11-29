@@ -2,28 +2,34 @@
 
 ## Decisions
 - Loan record stays `reservations`; schema changes are new numbered migrations (`npm run migrate`).
-- Single items: QR token (`q.me-qr.com/<8>`) first, then AI check. Kits: picked from list while
-  `KIT_QR_REQUIRED=false`; kit returns are checked by contents only.
-- Failed/missing return scans never block: loan closes with `return_flag`.
-- Kit frame is `unsure` only if > `KIT_MAX_WEAK_BOXES` (2) boxes are below 0.8 confidence.
-- Per-frame debugging: `SCAN_DEBUG=true` (+ optional `SCAN_DEBUG_SAVE_DIR`).
-- Faces: one face, min 112 px, DeepFace anti-spoofing (`FACE_ANTI_SPOOFING`), same rules on
-  register and verify. Files in `FACE_STORAGE_DIR` (backend/storage/faces) with UUID names,
-  mapped in `user_faces`; admin-only `GET /api/admin/users/:id/face`.
+- Scanning: QR token first for single items; kits picked from list (`KIT_QR_REQUIRED=false`),
+  kit returns by contents only; failed return scans never block (`return_flag`).
+- Faces: one face ≥112 px + anti-spoofing on register and verify; files in
+  `FACE_STORAGE_DIR` with UUID names (`user_faces`); admin-only `GET /api/admin/users/:id/face`.
+- Directory (`services/mockDirectory.js`): users `{id, role}` (user1-5, teacher1-3) and
+  classes naming teacher + students, synced into `timetable` at every backend start.
+  Users are created on first login. Teachers use the student tabs until Phase 3.
+- Borrow basis (`services/borrowRules.js`): own class period now (enrolled or teaching,
+  course uses the item) → due at its end; else open `borrow_permissions` window for the
+  item or the unit's lab → due at window end; else 403 `code: request_required`.
+  Overdue = open and past `due_at`. Old loans backfilled to their class end.
+- Notifications: in-app only; event ones in the event's transaction; minute job for
+  overdue / due soon (`DUE_SOON_MINUTES`=15) / class within the hour, deduped per user.
 
 ## Done
-- feature/loan-scan-flow: migrations 004–010, loan/scan flow, flagged returns, scan debugging.
-- feature/phase1-fixes (Phase 1 complete, 51 backend tests + 8 Python face-rule tests):
-  1. Camera black after cancel: ownership store, remount key, Cancel waits for in-flight photo
-     (untested on a device).
-  2. Face checks on register + verify, 422 {reason, message} shown to the user.
-  3. Face storage: migration 011 `user_faces`, `deleteUserFaces()`, orphan sweep at startup.
+- feature/loan-scan-flow: migrations 004–010, loan/scan flow, flagged returns.
+- feature/phase1-fixes: camera cancel fix (untested on device), face checks, face storage.
+- feature/phase2-foundations (70 backend tests): migrations 012–014, teacher role, class
+  sync + `npm run seed:demo [-- --starts-in N --minutes M]`, due times + permission
+  windows, notifications + `/api/notifications` (list, unread-count, read, read-all).
 
 ## Next
-- Phase 2 backend foundations, Phase 3 requests, Phase 4 attendance, Phase 5 admin + demo.
+- Phase 3: requests + approvals (create `borrow_permissions`), watch list, app screens
+  (request form on `request_required`, notification list + unread badge).
+- Phase 4 attendance kiosk; Phase 5 admin web + demo readiness.
 
 ## Open
 - Uncommitted user change: `scan_service.py` default kit threshold 0.8 → 0.5.
-- Anti-spoofing weights (2 × ~1.7 MB, from GitHub) download on the first Python start.
-- No delete-account endpoint yet; call `deleteUserFaces()` from it when one exists.
-- Faces registered before this branch (none on disk now) are not migrated.
+- No app notification UI yet (endpoints only). No delete-account endpoint
+  (call `deleteUserFaces()` there). Attendance check still ignores lab time zone (Phase 4).
+- Mock classes removed from the directory are not deleted from `timetable`.
