@@ -5,10 +5,7 @@ Python FastAPI face + scan service (reached only through Node), Postgres, and an
 admin web app (`frontend/`) that also hosts the attendance kiosk and face
 registration pages.
 
-Requires: Node.js 22, PostgreSQL 18, Python 3 with a venv kept **outside OneDrive**
-(e.g. `C:\venvs\.venv`), Expo Go on the phones.
-
-Clone: `git clone https://github.com/phu1009/SWE3003_G16` · progress notes: `docs/PROGRESS.md`.
+Requires: Node.js 22, PostgreSQL 18, Python 3, Expo Go on the phones.
 
 ## First-time setup
 
