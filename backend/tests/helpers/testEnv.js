@@ -11,28 +11,13 @@ import os   from 'node:os';
 import path from 'node:path';
 import bcrypt from 'bcrypt';
 import pg   from 'pg';
+import { pgBin, pgEnv as pgEnvFor } from '../../scripts/pgTools.js';
 
 const SOURCE_DB = process.env.TEST_SOURCE_DB_NAME || process.env.DB_NAME;
 export const TEST_DB = process.env.TEST_DB_NAME || 'project_a_test';
 if (TEST_DB === SOURCE_DB) throw new Error('TEST_DB_NAME must differ from the dev database');
 
-const pgBin = (tool) => {
-  const dirs = [process.env.PG_BIN, 'C:/Program Files/PostgreSQL/18/bin', 'C:/Program Files/PostgreSQL/17/bin']
-    .filter(Boolean);
-  for (const dir of dirs) {
-    const file = path.join(dir, process.platform === 'win32' ? `${tool}.exe` : tool);
-    if (fs.existsSync(file)) return file;
-  }
-  return tool;
-};
-
-const pgEnv = {
-  ...process.env,
-  PGUSER: process.env.DB_USER,
-  PGPASSWORD: process.env.DB_PASSWORD,
-  PGHOST: process.env.DB_HOST,
-  PGPORT: String(process.env.DB_PORT || 5432),
-};
+const pgEnv = pgEnvFor();
 
 const adminClient = (database) => new pg.Client({
   user: process.env.DB_USER, host: process.env.DB_HOST, password: process.env.DB_PASSWORD,

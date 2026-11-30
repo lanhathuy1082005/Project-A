@@ -20,6 +20,8 @@
 - Web dev server is https (mkcert) and proxies `/api`; leave `VITE_API_URL` empty.
 - Demo: `npm run set-ip` after a network change; `SERVE_WEB=true` + `npm run build:served`
   serves web + API on one origin (http PORT for phones, https HTTPS_PORT if certs set).
+  `npm run reset:demo -- --yes` backs up, then clears activity + non-admin users (keeps
+  items, units, QR links, labs, classes, admins); see `docs/DEMO_OVERVIEW.md`.
 
 ## Done
 - loan-scan-flow, phase1-fixes, phase2-foundations, phase3-requests (see git log).
@@ -30,11 +32,9 @@
   same-origin serving, set-ip script, README startup steps.
 
 ## Next
-- All five phases are implemented. Next: a full demo run on real devices (phones, tablet,
-  real faces), then merge the phase branches.
+- Phases 1–5 done (PR #4). Next: a full run on real devices (phones, tablet, faces).
 
 ## Open
 - Not yet tried with real faces, a tablet or a phone camera. Admin pages not seen logged
   in (no admin password available to the agent); kiosk/registration pages checked.
-- Local .env files still hold old IPs until `npm run set-ip` is run.
 - No delete-account endpoint (call `deleteUserFaces()`).

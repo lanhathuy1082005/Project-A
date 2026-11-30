@@ -29,17 +29,21 @@ Run each in its own terminal, in this order.
 
 1. **Point everything at this PC's IP** (after any network change):
    `cd backend` → `npm run set-ip` (or `npm run set-ip -- 192.168.1.78`; `-- --dry-run` to preview).
-2. **Demo data** — `npm run seed:demo` creates a class starting *now* (teacher1 with
+2. **Fresh start (optional, before a rehearsal)** — with the backend and Python service
+   stopped: `npm run reset:demo -- --yes`. It backs up to `database/backups/`, then clears
+   loans, requests, attendance, notifications, faces and every non-admin user (they sign up
+   again on their next login). Items, units, QR links, labs, classes and admins are kept.
+3. **Demo data** — `npm run seed:demo` creates a class starting *now* (teacher1 with
    user1–user4) and links every item to it. `npm run seed:demo -- --starts-in 60`
    demos "class in one hour". user5 has no classes (shows the request flow).
-3. **Python face + scan service** (stays on this PC; only Node calls it):
+4. **Python face + scan service** (stays on this PC; only Node calls it):
    `cd backend\services\face` →
    `C:\venvs\.venv\Scripts\python.exe -m uvicorn face_service:app --host 127.0.0.1 --port 8000`
    (wait for "index ready": it loads the models, anti-spoofing and face index first).
-4. **Backend** — `cd backend` → `npm run dev` (http on 3000; the phone app uses this).
-5. **Admin web + kiosk** — `cd frontend` → `npm run dev` → `https://<PC IP>:5173`
+5. **Backend** — `cd backend` → `npm run dev` (http on 3000; the phone app uses this).
+6. **Admin web + kiosk** — `cd frontend` → `npm run dev` → `https://<PC IP>:5173`
    (`/admin/...`, `/kiosk`, `/face/register`).
-6. **App** — `cd my-app` → `npx expo start -c` (the `-c` clears Metro's cache; always
+7. **App** — `cd my-app` → `npx expo start -c` (the `-c` clears Metro's cache; always
    use it after an IP change, or the old address stays baked in).
 
 ### Firewall (once, PowerShell as administrator)
@@ -81,5 +85,5 @@ password typed then**. The admin account is the existing `admin` user.
 
 - App says it cannot reach the API: run `npm run set-ip`, restart the backend, `npx expo start -c`.
 - Kiosk page stuck on "Loading…" or camera blocked: open it with `https://`, not `http://`.
-- "Face service is unavailable": start the Python service (step 3) and wait for "index ready".
+- "Face service is unavailable": start the Python service (step 4) and wait for "index ready".
 - Per-frame scan logging: `SCAN_DEBUG=true` in `backend/.env` (optionally `SCAN_DEBUG_SAVE_DIR`).
