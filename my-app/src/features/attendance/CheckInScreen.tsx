@@ -1,14 +1,34 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useIsFocused } from 'expo-router';
 import { getErrorMessage } from '@/api/client';
 import { checkInApi, isAttendanceCode, type CheckInResult } from '@/api/attendance.api';
 import { AppButton } from '@/components/ui/AppButton';
-import { BackToHomeButton } from '@/components/ui/BackToHomeButton';
+import { PageTop } from '@/components/brand/PageTop';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { useCameraOwnership } from '@/components/cameraOwner';
 import { screenStyles as s } from '@/features/shared/screen.styles';
+import { Brand, Radius } from '@/constants/brand';
+import { labWebUrl } from '@/utils/labWeb';
+
+const STEPS = [
+  {
+    title: 'Register your face once',
+    text: 'At the lab computer, open the face registration page, type your ID and look at the webcam.',
+    path: '/face/register',
+  },
+  {
+    title: 'Look at the attendance kiosk',
+    text: 'The kiosk screen at the lab door recognises your face and shows a QR code for you.',
+    path: '/kiosk',
+  },
+  {
+    title: 'Scan that code here',
+    text: 'Point this camera at the kiosk screen within 60 seconds. Check-in opens shortly before your class starts.',
+    path: null,
+  },
+] as const;
 
 // Class check-in: scan the QR the attendance kiosk shows after recognising your
 // face. Separate from the item scanner; the camera exists only while this screen
@@ -54,12 +74,24 @@ export default function CheckInScreen() {
 
   return (
     <View style={s.screen}>
-      <BackToHomeButton />
-      <View style={s.content}>
+      <PageTop />
+      <ScrollView contentContainerStyle={s.content}>
         <Text style={s.title}>Check in to class</Text>
-        <Text style={s.description}>
-          Look at the attendance kiosk. When it shows your code, scan it here within a minute.
-        </Text>
+        <View style={styles.steps}>
+          {STEPS.map((step, i) => {
+            const url = step.path ? labWebUrl(step.path) : null;
+            return (
+              <View key={step.title} style={styles.step}>
+                <View style={styles.stepNum}><Text style={styles.stepNumText}>{i + 1}</Text></View>
+                <View style={styles.stepBody}>
+                  <Text style={styles.stepTitle}>{step.title}</Text>
+                  <Text style={styles.stepText}>{step.text}</Text>
+                  {url ? <Text style={styles.stepUrl}>{url}</Text> : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
 
         {permission === null ? <ActivityIndicator accessibilityLabel="Checking camera permission" /> : null}
         {permission && !permission.granted ? (
@@ -92,12 +124,32 @@ export default function CheckInScreen() {
         {phase === 'done' || phase === 'failed' ? (
           <AppButton label="Scan another code" onPress={again} variant="secondary" />
         ) : null}
-      </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  frame: { overflow: 'hidden', borderRadius: 12, backgroundColor: '#111' },
-  camera: { width: '100%', height: 320 },
+  frame: { overflow: 'hidden', borderRadius: Radius.lg, backgroundColor: '#111' },
+  camera: { width: '100%', height: 280 },
+  steps: {
+    gap: 12,
+    padding: 14,
+    borderRadius: Radius.lg,
+    backgroundColor: Brand.black,
+  },
+  step: { flexDirection: 'row', gap: 12 },
+  stepNum: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Brand.red,
+  },
+  stepNumText: { color: '#ffffff', fontWeight: '900' },
+  stepBody: { flex: 1, gap: 2 },
+  stepTitle: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
+  stepText: { color: '#B9B9C2', fontSize: 13 },
+  stepUrl: { color: '#FF8A92', fontSize: 12, fontWeight: '700' },
 });

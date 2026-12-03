@@ -147,8 +147,8 @@ const checkoutKitCounts = async (db, reservationId) => {
 };
 
 // ── Public API ────────────────────────────────────────────────────────────────
-export const getMyReservations = (user_id, pagination) =>
-  getUserReservations(user_id, pagination);
+export const getMyReservations = (user_id, pagination, scope) =>
+  getUserReservations(user_id, pagination, scope);
 
 export const getAdminReservations = (pagination) =>
   getAllReservations(pagination);

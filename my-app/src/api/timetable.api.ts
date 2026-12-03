@@ -10,6 +10,7 @@ export interface TimetableClass {
   start_time: string;
   end_time: string;
   course_name: string;
+  teacher_id: string | null;
 }
 
 function parseTimetableClass(value: unknown): TimetableClass {
@@ -43,6 +44,7 @@ function parseTimetableClass(value: unknown): TimetableClass {
     start_time: value.start_time,
     end_time: value.end_time,
     course_name: value.course_name,
+    teacher_id: typeof value.teacher_id === 'string' ? value.teacher_id : null,
   };
 }
 

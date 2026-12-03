@@ -1,50 +1,118 @@
 import { StyleSheet } from 'react-native';
-import { Colors, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
+import { Brand, Radius } from '@/constants/brand';
 
 export const authStyles = StyleSheet.create({
   screen: {
     flex: 1,
-    justifyContent: 'center',
-    padding: Spacing.four,
-    backgroundColor: Colors.light.background,
+    backgroundColor: Brand.page,
   },
   form: {
-    gap: Spacing.three,
+    flexGrow: 1,
+    justifyContent: 'center',
+    gap: Spacing.four,
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    paddingHorizontal: Spacing.five,
+    paddingVertical: Spacing.six,
   },
   title: {
-    color: Colors.light.text,
-    fontSize: 24,
-    fontWeight: '600',
+    color: Brand.ink,
+    fontSize: 44,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginBottom: Spacing.five,
+  },
+  sessionBox: {
+    gap: Spacing.one,
+    padding: Spacing.three,
+    borderRadius: Radius.md,
+    backgroundColor: Brand.redSoft,
   },
   field: {
     gap: Spacing.two,
   },
-  input: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderColor: Colors.light.textSecondary,
-    borderRadius: 6,
-    paddingHorizontal: Spacing.three,
-    color: Colors.light.text,
+  label: {
+    color: Brand.ink,
+    fontSize: 13,
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
-  button: {
-    minHeight: 48,
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three,
+    borderBottomWidth: 1.5,
+    borderBottomColor: '#3A3A42',
+    paddingBottom: Spacing.one,
+  },
+  input: {
+    flex: 1,
+    minHeight: 40,
+    color: Brand.ink,
+    fontSize: 16,
+    paddingVertical: Spacing.one,
+  },
+  optionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: Spacing.two,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.one,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#9A9AA3',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: Spacing.three,
-    backgroundColor: Colors.light.text,
-    borderRadius: 6,
+  },
+  checkboxOn: {
+    backgroundColor: Brand.red,
+    borderColor: Brand.red,
+  },
+  optionText: {
+    color: Brand.ink,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  optionMuted: {
+    color: '#9A9AA3',
+  },
+  button: {
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: Spacing.three,
+    backgroundColor: Brand.red,
+    borderRadius: Radius.lg,
+  },
+  buttonPressed: {
+    backgroundColor: Brand.redDark,
   },
   buttonText: {
-    color: Colors.light.background,
-    fontWeight: '600',
+    color: '#ffffff',
+    fontSize: 19,
+    fontWeight: '800',
   },
-  textButton: {
-    alignSelf: 'flex-start',
-    paddingVertical: Spacing.two,
+  link: {
+    color: Brand.red,
+    fontWeight: '700',
   },
   errorText: {
-    color: '#b91c1c',
+    color: Brand.redDark,
+    fontWeight: '600',
+  },
+  hintText: {
+    color: Brand.muted,
   },
   statusScreen: {
     flex: 1,
@@ -52,16 +120,10 @@ export const authStyles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.three,
     padding: Spacing.four,
-    backgroundColor: Colors.light.background,
-  },
-  statusTitle: {
-    color: Colors.light.text,
-    fontSize: 18,
-    fontWeight: '600',
-    textAlign: 'center',
+    backgroundColor: Brand.page,
   },
   statusMessage: {
-    color: Colors.light.textSecondary,
+    color: Brand.muted,
     textAlign: 'center',
   },
 });

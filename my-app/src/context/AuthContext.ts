@@ -13,6 +13,7 @@ export interface AuthContextValue {
   error: string | null;
   signIn: (credentials: LoginCredentials) => Promise<AuthUser>;
   refreshUser: () => Promise<void>;
+  signOut: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null);

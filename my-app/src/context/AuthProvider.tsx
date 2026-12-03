@@ -4,6 +4,7 @@ import { ApiError, getErrorMessage } from '@/api/client';
 import {
   fetchCurrentUser,
   loginApi,
+  logoutApi,
   type AuthUser,
   type LoginCredentials,
 } from '@/api/auth.api';
@@ -58,13 +59,26 @@ export function AuthProvider({ children }: PropsWithChildren) {
     return signedInUser;
   }, []);
 
+  // Ends the server session; the app goes back to the login screen even when
+  // the request fails (e.g. the server is unreachable).
+  const signOut = useCallback(async () => {
+    try {
+      await logoutApi();
+    } catch {
+      /* the session is dropped locally either way */
+    }
+    setUser(null);
+    setError(null);
+    setStatus('unauthenticated');
+  }, []);
+
   useEffect(() => {
     void loadUser();
   }, [loadUser]);
 
   const value = useMemo(
-    () => ({ user, status, error, signIn, refreshUser }),
-    [user, status, error, signIn, refreshUser],
+    () => ({ user, status, error, signIn, refreshUser, signOut }),
+    [user, status, error, signIn, refreshUser, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -44,3 +44,7 @@ export async function fetchCurrentUser(): Promise<AuthUser> {
   const response = await client.get('/api/auth/me');
   return parseUserResponse(response);
 }
+
+export async function logoutApi(): Promise<void> {
+  await client.post('/api/auth/logout', {});
+}

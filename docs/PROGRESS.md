@@ -30,6 +30,8 @@
 - feature/phase5-admin-demo (119 backend tests): admin web pages (classes teacher picker,
   requests, returns to check with flags + counts, QR stickers, faces, notifications badge),
   same-origin serving, set-ip script, README startup steps.
+- Project-B UI port (phu1009/Project-B-Qualcomm-Lab dbeec05): Swinburne/Qualcomm branding
+  in app + web, webcam QR stickers, remember-login + biometrics, History scope, real devices.
 
 ## Next
 - Phases 1–5 done (PR #4). Next: a full run on real devices (phones, tablet, faces).

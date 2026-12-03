@@ -28,7 +28,22 @@ function getApiBaseUrl(): string {
       'EXPO_PUBLIC_API_URL is not set. Configure it in my-app/.env and restart Expo.',
     );
   }
-  return configuredUrl.replace(/\/+$/, '');
+  const base = configuredUrl.replace(/\/+$/, '');
+  // Web build: call the API on the same host the page was opened from
+  // (localhost on the laptop, the LAN address elsewhere), so the session cookie
+  // stays same-site and the backend's CORS list matches.
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    try {
+      const api = new URL(base);
+      if (api.hostname !== window.location.hostname) {
+        api.hostname = window.location.hostname;
+        return api.toString().replace(/\/+$/, '');
+      }
+    } catch {
+      /* keep the configured URL */
+    }
+  }
+  return base;
 }
 
 async function request(

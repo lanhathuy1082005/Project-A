@@ -7,7 +7,7 @@ import {
   type LabRequest,
 } from '@/api/request.api';
 import { AppButton } from '@/components/ui/AppButton';
-import { BackToHomeButton } from '@/components/ui/BackToHomeButton';
+import { PageTop } from '@/components/brand/PageTop';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { useAuth } from '@/context/AuthContext';
 import { screenStyles as s } from '@/features/shared/screen.styles';
@@ -120,7 +120,7 @@ export default function RequestsScreen() {
 
   return (
     <View style={s.screen}>
-      <BackToHomeButton />
+      <PageTop />
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.title}>Requests</Text>
         <AppButton label="New request" onPress={() => router.push('./request-new')} />

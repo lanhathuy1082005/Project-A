@@ -23,3 +23,16 @@ export function fmtUnitId(itemId: number | null, unitId: number): string {
 export function fmtRsvId(reservationId: number): string {
   return `RSV-${padId(reservationId)}`;
 }
+
+// "5m ago", "3h ago", "2d ago" for the history cards.
+export function timeAgo(value: string | null, now = Date.now()): string {
+  if (!value) return '';
+  const then = new Date(value).getTime();
+  if (Number.isNaN(then)) return '';
+  const minutes = Math.max(0, Math.round((now - then) / 60000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  return `${Math.round(hours / 24)}d ago`;
+}

@@ -11,6 +11,9 @@
 import 'dotenv/config';
 import { pool } from '../config/db.js';
 import { syncMockClasses, upsertClassSlot } from '../services/classSync.js';
+import bcrypt from 'bcrypt';
+import { syncRealDevices } from './realDevices.js';
+import { getMockUsers } from '../services/mockDirectory.js';
 
 const DEMO_KEY = 'demo-now';
 const DEMO_COURSE = 'Embedded Systems';
@@ -42,12 +45,29 @@ export const demoSlotTimes = async (db, { startsIn, minutes, timeZone }) => {
   return rows[0];
 };
 
+// Demo convenience: every directory account that already exists gets its ID as
+// password (user1/user1, teacher1/teacher1, ...), so the presenters never get
+// locked out by a password typed at an earlier first login.
+export const resetDemoPasswords = async (db) => {
+  const ids = (await getMockUsers()).map((u) => u.id);
+  const { rows } = await db.query('SELECT id, password_hash FROM users WHERE id = ANY($1::text[])', [ids]);
+  let changed = 0;
+  for (const row of rows) {
+    if (row.password_hash && await bcrypt.compare(row.id, row.password_hash)) continue;
+    await db.query('UPDATE users SET password_hash = $2 WHERE id = $1', [row.id, await bcrypt.hash(row.id, 10)]);
+    changed += 1;
+  }
+  return changed;
+};
+
 export const seedDemo = async ({ startsIn = 0, minutes = 90 } = {}) => {
   const timeZone = process.env.LAB_TIMEZONE || 'Asia/Bangkok';
   const synced = await syncMockClasses();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
+    const devices = await syncRealDevices(client);
+    const passwords = await resetDemoPasswords(client);
     const times = await demoSlotTimes(client, { startsIn, minutes, timeZone });
     const { timetableId, courseId } = await upsertClassSlot(client, {
       key: DEMO_KEY,
@@ -63,7 +83,7 @@ export const seedDemo = async ({ startsIn = 0, minutes = 90 } = {}) => {
       [courseId],
     );
     await client.query('COMMIT');
-    return { synced, timetableId, linked, timeZone, ...times };
+    return { synced, devices, passwords, timetableId, linked, timeZone, ...times };
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
@@ -79,12 +99,15 @@ const main = async () => {
   });
   const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   console.log(`Synced ${result.synced} mock class slot(s).`);
+  console.log(`Real devices: ${result.devices.items} item(s) ready; removed `
+    + `${result.devices.removed.items} placeholder item(s) and ${result.devices.removed.slots} all-day test slot(s).`);
   console.log(`Demo class (timetable ${result.timetableId}): ${days[result.day_of_week]} `
     + `${result.start_time}-${result.end_time} ${result.timeZone}, ${DEMO_COURSE}, `
     + `teacher ${DEMO_TEACHER}, students ${DEMO_STUDENTS.join(', ')}.`);
   console.log(`Linked ${result.linked} more item(s) to ${DEMO_COURSE}.`);
   console.log('user5 has no classes: register their face on the /face page.');
-  console.log('Users are created on first login with the password typed then.');
+  console.log(`Demo accounts: password = ID (user1/user1, teacher1/teacher1); ${result.passwords} reset now.`);
+  console.log('Accounts not created yet are created on first login with the password typed then.');
 };
 
 if (process.argv[1]?.endsWith('seedDemo.js')) {

@@ -7,7 +7,7 @@ import {
   type AppNotification,
 } from '@/api/notifications.api';
 import { AppButton } from '@/components/ui/AppButton';
-import { BackToHomeButton } from '@/components/ui/BackToHomeButton';
+import { PageTop } from '@/components/brand/PageTop';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { screenStyles as s } from '@/features/shared/screen.styles';
 
@@ -45,7 +45,7 @@ export default function NotificationsScreen() {
 
   return (
     <View style={s.screen}>
-      <BackToHomeButton />
+      <PageTop />
       <ScrollView contentContainerStyle={s.content}>
         <Text style={s.title}>Notifications</Text>
         {unread > 0 ? <AppButton label={`Mark all ${unread} as read`} onPress={() => void readAll()} variant="secondary" /> : null}

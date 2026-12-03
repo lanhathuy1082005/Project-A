@@ -1,14 +1,29 @@
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import type { ComponentProps } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { buttonStyles } from './app-button.styles';
+
+type IconName = ComponentProps<typeof Ionicons>['name'];
 
 interface AppButtonProps {
   label: string;
   onPress: () => void;
   disabled?: boolean;
   busy?: boolean;
-  variant?: 'primary' | 'secondary';
+  // primary: red (main action) · secondary: outlined on white
+  // dark: black · outline-light: white outline on dark screens
+  variant?: 'primary' | 'secondary' | 'dark' | 'outline-light';
+  size?: 'md' | 'sm';
+  icon?: IconName;
   accessibilityLabel?: string;
 }
+
+const TEXT_COLOR = {
+  primary: '#ffffff',
+  secondary: '#111114',
+  dark: '#ffffff',
+  'outline-light': '#ffffff',
+} as const;
 
 export function AppButton({
   label,
@@ -16,17 +31,12 @@ export function AppButton({
   disabled = false,
   busy = false,
   variant = 'primary',
+  size = 'md',
+  icon,
   accessibilityLabel,
 }: AppButtonProps) {
   const isDisabled = disabled || busy;
-  const buttonStyle =
-    variant === 'primary'
-      ? buttonStyles.primary
-      : buttonStyles.secondary;
-  const textStyle =
-    variant === 'primary'
-      ? buttonStyles.primaryText
-      : buttonStyles.secondaryText;
+  const color = TEXT_COLOR[variant];
 
   return (
     <Pressable
@@ -35,14 +45,23 @@ export function AppButton({
       accessibilityState={{ disabled: isDisabled, busy }}
       disabled={isDisabled}
       onPress={onPress}
-      style={[buttonStyles.button, buttonStyle, isDisabled && buttonStyles.disabled]}
+      style={({ pressed }) => [
+        buttonStyles.button,
+        size === 'sm' && buttonStyles.small,
+        buttonStyles[variant],
+        pressed && !isDisabled && buttonStyles.pressed,
+        isDisabled && buttonStyles.disabled,
+      ]}
     >
       {busy ? (
-        <ActivityIndicator
-          color={variant === 'primary' ? '#ffffff' : '#111111'}
-        />
+        <ActivityIndicator color={color} />
       ) : (
-        <Text style={textStyle}>{label}</Text>
+        <View style={buttonStyles.row}>
+          {icon ? <Ionicons name={icon} size={size === 'sm' ? 15 : 19} color={color} /> : null}
+          <Text style={[buttonStyles.text, size === 'sm' && buttonStyles.smallText, { color }]}>
+            {label}
+          </Text>
+        </View>
       )}
     </Pressable>
   );

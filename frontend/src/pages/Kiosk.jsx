@@ -29,7 +29,8 @@ function AttendanceKiosk() {
     const wait = Math.max(0, HOLD_MS - (Date.now() - readySince.current))
     const timer = setTimeout(async () => {
       const frame = capture()
-      if (!frame) return
+      // No frame yet (camera still warming up): look again shortly instead of waiting forever.
+      if (!frame) { setPhase('cooldown'); return }
       setPhase('sending')
       try {
         const { data } = await identifyFace(frame.split(',')[1])
@@ -67,11 +68,15 @@ function AttendanceKiosk() {
   const done = () => { setResult(null); setPhase('cooldown') }
   const hint = phase === 'sending' ? 'Checking…' : phase === 'cooldown' ? 'Next person…' : FACE_HINTS[status]
 
+  // The <video> stays mounted the whole time (only hidden while a result is
+  // shown): unmounting it dropped the camera stream, so after the first answer
+  // the page showed a black frame and stayed on "Hold still…".
+  const showingResult = phase === 'showing' && result
   return (
     <div style={s.page}>
       <div style={s.panel}>
         <h1 style={s.title}>Class check-in</h1>
-        {phase === 'showing' && result?.status === 'ok' ? (
+        {showingResult && result.status === 'ok' ? (
           <>
             <p style={s.big}>Hi {result.user_id}: {result.course_name}</p>
             <p style={s.text}>Open <b>Check in</b> in the app and scan this code.</p>
@@ -79,17 +84,18 @@ function AttendanceKiosk() {
             <p style={s.text}>Expires in {secondsLeft} s</p>
             <button type="button" style={s.secondary} onClick={done}>Done</button>
           </>
-        ) : phase === 'showing' && result ? (
+        ) : showingResult ? (
           <>
             {result.user_id ? <p style={s.big}>Hi {result.user_id}</p> : null}
             <p style={result.status === 'already' ? s.ok : s.error} role="status">{result.message}</p>
           </>
-        ) : (
+        ) : null}
+        <div style={{ ...s.videoWrap, display: showingResult ? 'none' : undefined }}>
+          <video ref={videoRef} style={s.video} autoPlay playsInline muted />
+          <div style={s.hint} aria-live="polite">{hint}</div>
+        </div>
+        {showingResult ? null : (
           <>
-            <div style={s.videoWrap}>
-              <video ref={videoRef} style={s.video} autoPlay playsInline muted />
-              <div style={s.hint} aria-live="polite">{hint}</div>
-            </div>
             <p style={s.text}>Look at the camera to check in to your class.</p>
             {cameraError ? <p style={s.error} role="alert">{cameraError}</p> : null}
           </>

@@ -7,7 +7,7 @@
 // Updates only these keys and keeps everything else in the files:
 //   my-app/.env    EXPO_PUBLIC_API_URL = http://<ip>:<PORT>
 //   frontend/.env  VITE_API_URL = (empty: same-origin /api proxy), VITE_PROXY_TARGET = http://localhost:<PORT>
-//   backend/.env   CORS_ORIGINS gains http://<ip>:8081 (Expo web); other entries kept
+//   backend/.env   CORS_ORIGINS gains http://localhost:8081 and http://<ip>:8081 (Expo web); others kept
 // Afterwards: restart the backend, and restart Metro with a cleared cache (npx expo start -c).
 import fs   from 'fs';
 import os   from 'os';
@@ -79,7 +79,13 @@ const main = () => {
   const plan = [
     [path.join(ROOT, 'my-app', '.env'), { EXPO_PUBLIC_API_URL: `http://${ip}:${port}` }],
     [path.join(ROOT, 'frontend', '.env'), { VITE_API_URL: '', VITE_PROXY_TARGET: `http://localhost:${port}` }],
-    [backendEnvPath, { CORS_ORIGINS: withOrigin(readEnvValue(backendEnv, 'CORS_ORIGINS'), `http://${ip}:8081`) }],
+    // Expo web from the phone's address and from this laptop (key w opens localhost).
+    [backendEnvPath, {
+      CORS_ORIGINS: withOrigin(
+        withOrigin(readEnvValue(backendEnv, 'CORS_ORIGINS'), 'http://localhost:8081'),
+        `http://${ip}:8081`,
+      ),
+    }],
   ];
 
   console.log(`LAN address: ${ip}${given ? ' (given)' : ' (detected)'}`);

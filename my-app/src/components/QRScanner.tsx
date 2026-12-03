@@ -3,12 +3,15 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   AppState,
+  Easing,
   Platform,
   Pressable,
   StyleSheet,
@@ -40,6 +43,7 @@ import {
 import { AppButton } from '@/components/ui/AppButton';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Colors, Spacing } from '@/constants/theme';
+import { Brand } from '@/constants/brand';
 import { parseQrToken } from '@/utils/qr';
 import { useCameraOwnership } from './cameraOwner';
 
@@ -59,6 +63,31 @@ interface QRScannerProps {
   busy: boolean;
   error: string | null;
   onConfirm: (confirmation: ScanConfirmation) => void;
+  // 'dark': full-screen scan page from the design (black, red corner brackets).
+  variant?: 'light' | 'dark';
+}
+
+// Red corner brackets and a moving red line over the camera (design: scan screen).
+function ScanFrame() {
+  const [progress] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(progress, { toValue: 1, duration: 1600, easing: Easing.inOut(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(progress, { toValue: 0, duration: 1600, easing: Easing.inOut(Easing.quad), useNativeDriver: Platform.OS !== 'web' }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [progress]);
+  const top = useMemo(() => progress.interpolate({ inputRange: [0, 1], outputRange: [0, 236] }), [progress]);
+  return (
+    <View pointerEvents="none" style={styles.frameBox}>
+      <View style={[styles.corner, styles.cornerTL]} />
+      <View style={[styles.corner, styles.cornerTR]} />
+      <View style={[styles.corner, styles.cornerBL]} />
+      <View style={[styles.corner, styles.cornerBR]} />
+      <Animated.View style={[styles.scanLine, { transform: [{ translateY: top }] }]} />
+    </View>
+  );
 }
 
 type ScannerPhase = 'scanning' | 'resolving' | 'polling' | 'official' | 'complete';
@@ -171,7 +200,10 @@ export function QRScanner({
   busy,
   error,
   onConfirm,
+  variant = 'light',
 }: QRScannerProps) {
+  const dark = variant === 'dark';
+  const secondary = dark ? 'outline-light' : 'secondary';
   const [permission, requestPermission] = useCameraPermissions();
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -576,22 +608,22 @@ export function QRScanner({
       : 'Keep the item and its QR code in frame';
 
   const kitCounts = latest?.kind === 'kit' && latest.result.status !== 'unsure' ? (
-    <Text style={styles.countText}>
+    <Text style={[styles.countText, dark && styles.titleDark]}>
       {latest.result.empty_count} empty · {latest.result.sensor_count} sensor
       {' · '}{latest.result.two_sensor_count} 2xsensor
     </Text>
   ) : null;
   const detected = latest?.kind === 'single' && latest.result.detected_item_class ? (
-    <Text style={styles.countText}>Detected: {latest.result.detected_item_class}</Text>
+    <Text style={[styles.countText, dark && styles.titleDark]}>Detected: {latest.result.detected_item_class}</Text>
   ) : null;
   const canReturnWithoutScan = purpose === 'return' && target !== null && modelUnavailable;
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>
+    <View style={[styles.container, dark && styles.containerDark]}>
+      <Text style={[styles.title, dark && styles.titleDark]}>
         {target ? `${target.item_name} · Unit ${target.item_unit_id}` : 'Scan the QR code'}
       </Text>
-      <Text style={styles.description}>
+      <Text style={[styles.description, dark && styles.descriptionDark]}>
         {target
           ? target.is_kit
             ? 'Open the kit and hold the camera over it until the counts are confirmed.'
@@ -604,7 +636,7 @@ export function QRScanner({
       </Text>
 
       {purpose === 'checkout' ? (
-        <View style={styles.modeSwitch} accessibilityRole="tablist">
+        <View style={[styles.modeSwitch, dark && styles.modeSwitchDark]} accessibilityRole="tablist">
           {(['single', 'kit'] as const).map((value) => (
             <Pressable
               key={value}
@@ -612,9 +644,9 @@ export function QRScanner({
               accessibilityState={{ selected: mode === value }}
               disabled={busy || target !== null}
               onPress={() => switchMode(value)}
-              style={[styles.modeButton, mode === value && styles.modeButtonSelected]}
+              style={[styles.modeButton, mode === value && (dark ? styles.modeButtonSelectedDark : styles.modeButtonSelected)]}
             >
-              <Text style={[styles.modeText, mode === value && styles.modeTextSelected]}>
+              <Text style={[styles.modeText, mode === value && (dark ? styles.modeTextSelectedDark : styles.modeTextSelected)]}>
                 {value === 'single' ? 'Single item' : 'Kit'}
               </Text>
             </Pressable>
@@ -640,10 +672,10 @@ export function QRScanner({
               accessibilityRole="button"
               disabled={busy || kitsLoading}
               onPress={() => selectKit(kit)}
-              style={styles.kitOption}
+              style={[styles.kitOption, dark && styles.kitOptionDark]}
             >
-              <Text style={styles.kitOptionTitle}>{kit.item_name} · Unit {kit.unit_id}</Text>
-              <Text style={styles.description}>
+              <Text style={[styles.kitOptionTitle, dark && styles.titleDark]}>{kit.item_name} · Unit {kit.unit_id}</Text>
+              <Text style={[styles.description, dark && styles.descriptionDark]}>
                 {kit.kit_type_name} · {kit.slot_count} slots · {kit.status}
               </Text>
             </Pressable>
@@ -653,7 +685,7 @@ export function QRScanner({
             onPress={() => void loadKits()}
             busy={kitsLoading}
             disabled={kitsLoading}
-            variant="secondary"
+            variant={secondary}
           />
         </View>
       ) : null}
@@ -664,7 +696,7 @@ export function QRScanner({
           <Text style={styles.description}>Checking camera permission...</Text>
         </View>
       ) : cameraVisible ? (
-        <View style={styles.cameraFrame}>
+        <View style={[styles.cameraFrame, dark && styles.cameraFrameDark]}>
           <CameraView
             key={cameraKey}
             ref={cameraRef}
@@ -683,16 +715,16 @@ export function QRScanner({
               setCameraError(message);
             }}
             pictureSize={pictureSize}
-            style={styles.camera}
+            style={[styles.camera, dark && styles.cameraDark]}
           >
             <View pointerEvents="none" style={styles.guideLayer}>
-              <View style={styles.guideOutline} />
+              {dark ? <ScanFrame /> : <View style={styles.guideOutline} />}
               <Text style={styles.guideText}>{guideText}</Text>
             </View>
           </CameraView>
-          <OnUnmount key={cameraKey} run={markCameraGone} />
+          <OnUnmount key={`unmount-${cameraKey}`} run={markCameraGone} />
           {!cameraReady || phase === 'resolving' ? (
-            <View style={styles.cameraLoading}>
+            <View style={[styles.cameraLoading, dark && styles.cameraLoadingDark]}>
               <ActivityIndicator accessibilityLabel="Preparing camera" />
               <Text style={styles.loadingText}>
                 {phase === 'resolving' ? 'Looking up QR code...' : 'Preparing camera...'}
@@ -713,9 +745,9 @@ export function QRScanner({
             tone="error"
           />
           {permission?.granted ? (
-            <AppButton label="Retry camera" onPress={retryCamera} variant="secondary" />
+            <AppButton label="Retry camera" onPress={retryCamera} variant={secondary} />
           ) : (
-            <AppButton label="Allow camera" onPress={() => void requestCameraPermission()} variant="secondary" />
+            <AppButton label="Allow camera" onPress={() => void requestCameraPermission()} variant={secondary} />
           )}
         </View>
       ) : null}
@@ -732,7 +764,7 @@ export function QRScanner({
           )}
           {kitCounts}
           {detected}
-          <Text style={styles.progressText}>
+          <Text style={[styles.progressText, dark && styles.descriptionDark]}>
             Clear frames: {consecutiveSuccesses} of {SUCCESS_FRAMES_REQUIRED}
           </Text>
           {scanError ? <InlineNotice message={scanError} tone="error" /> : null}
@@ -742,7 +774,7 @@ export function QRScanner({
               label="Finish scan anyway"
               onPress={() => setPhase('official')}
               disabled={busy}
-              variant="secondary"
+              variant={secondary}
             />
           ) : null}
           {canReturnWithoutScan ? (
@@ -750,10 +782,10 @@ export function QRScanner({
               label="Return without scan (flagged)"
               onPress={returnWithoutScan}
               disabled={busy}
-              variant="secondary"
+              variant={secondary}
             />
           ) : null}
-          <AppButton label="Cancel" onPress={() => void resetScanner()} disabled={busy} variant="secondary" />
+          <AppButton label="Cancel" onPress={() => void resetScanner()} disabled={busy} variant={secondary} />
         </View>
       ) : null}
 
@@ -796,10 +828,10 @@ export function QRScanner({
               label="Return without scan (flagged)"
               onPress={returnWithoutScan}
               disabled={busy}
-              variant="secondary"
+              variant={secondary}
             />
           ) : null}
-          <AppButton label="Scan again" onPress={() => void resetScanner()} disabled={busy} variant="secondary" />
+          <AppButton label="Scan again" onPress={() => void resetScanner()} disabled={busy} variant={secondary} />
         </View>
       ) : null}
 
@@ -917,6 +949,68 @@ const styles = StyleSheet.create({
   countText: {
     color: Colors.light.text,
     fontWeight: '600',
+  },
+  containerDark: {
+    padding: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    gap: Spacing.three,
+  },
+  titleDark: {
+    color: '#ffffff',
+  },
+  descriptionDark: {
+    color: '#A8A8B2',
+  },
+  modeSwitchDark: {
+    backgroundColor: '#1A1A1F',
+  },
+  modeButtonSelectedDark: {
+    backgroundColor: Brand.red,
+  },
+  modeTextSelectedDark: {
+    color: '#ffffff',
+  },
+  kitOptionDark: {
+    backgroundColor: '#1A1A1F',
+  },
+  cameraFrameDark: {
+    height: 360,
+    borderRadius: 22,
+    backgroundColor: '#000',
+  },
+  cameraDark: {
+    height: 360,
+    borderRadius: 22,
+  },
+  cameraLoadingDark: {
+    backgroundColor: '#0B0B0F',
+  },
+  frameBox: {
+    width: 260,
+    height: 260,
+  },
+  corner: {
+    position: 'absolute',
+    width: 46,
+    height: 46,
+    borderColor: Brand.red,
+  },
+  cornerTL: { top: 0, left: 0, borderTopWidth: 6, borderLeftWidth: 6, borderTopLeftRadius: 22 },
+  cornerTR: { top: 0, right: 0, borderTopWidth: 6, borderRightWidth: 6, borderTopRightRadius: 22 },
+  cornerBL: { bottom: 0, left: 0, borderBottomWidth: 6, borderLeftWidth: 6, borderBottomLeftRadius: 22 },
+  cornerBR: { bottom: 0, right: 0, borderBottomWidth: 6, borderRightWidth: 6, borderBottomRightRadius: 22 },
+  scanLine: {
+    position: 'absolute',
+    top: 12,
+    left: 14,
+    right: 14,
+    height: 3,
+    borderRadius: 2,
+    backgroundColor: Brand.red,
+    shadowColor: Brand.red,
+    shadowOpacity: 0.9,
+    shadowRadius: 6,
   },
   progressText: {
     color: Colors.light.textSecondary,
