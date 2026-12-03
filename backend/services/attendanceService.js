@@ -12,6 +12,7 @@ import { pool } from '../config/db.js';
 import { AppError } from '../utils/AppError.js';
 import { labTimeZone } from './borrowRules.js';
 import { postFace } from './faceClient.js';
+import { readFrames, takeChallenge } from './faceChallenge.js';
 import { adminIds, formatLabTime, notify } from './notifications.js';
 
 const minutes = (name, fallback) => {
@@ -90,23 +91,25 @@ const alertSpoof = async (db) => {
 
 const RETRY = 'We could not recognise you. Please look at the camera and try again.';
 
-// Kiosk: who is this, and can they check in right now?
+// Kiosk: who is this, and can they check in right now? One frame per pose of a
+// challenge from POST /api/kiosk/challenge (see faceChallenge.js).
 // Returns { status: 'ok' | 'no_class' | 'already' | 'retry' | 'rejected', message, ... }.
-export const identifyAtKiosk = async ({ image_b64 } = {}) => {
-  if (typeof image_b64 !== 'string' || image_b64.length < 100)
-    throw new AppError('A camera frame is required', 400);
+export const identifyAtKiosk = async ({ challenge_id, frames } = {}) => {
+  const poses = takeChallenge(challenge_id);
+  const images = readFrames(frames, poses);
 
   let result;
   try {
-    result = await postFace('/face/identify', { image_b64 });
+    result = (await postFace('/face/liveness', { poses, frames: images, identify: true })).identify;
   } catch (error) {
     if (error.statusCode !== 422) throw error; // face service down etc.
     if (error.reason === 'spoof') {
       await recordEvent(pool, 'spoof');
       await alertSpoof(pool);
     }
-    // no face / several faces / too small / spoof: tell the person, not a failed ID
-    return { status: 'rejected', reason: error.reason ?? null, message: error.message };
+    // no face / several / too small / spoof / wrong pose / face changed: tell the
+    // person; it is not a failed identification
+    return { status: 'rejected', reason: error.reason ?? null, step: error.step ?? null, message: error.message };
   }
 
   let userId = null;

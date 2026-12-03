@@ -129,18 +129,27 @@ export const startFakeModel = async () => {
     kit: () => kitResult({ sensor: 6 }),
     single: () => singleResult(),
     faceCheck: () => faceCheckResult(),
-    faceVerify: () => ({ verified: true, distance: 0.21, threshold: 0.5 }),
     faceIdentify: () => ({ match: null, distance: 0.9, second_distance: null, threshold: 0.5, margin: 0.08, reason: 'no_match' }),
     faceIndexAdd: () => ({ indexed: 1 }),
     faceIndexRemove: () => ({ removed: true, indexed: 0 }),
+    // /face/liveness: fails like faceCheck (on the first frame), then identifies
+    // with faceIdentify; a test can replace it outright.
+    faceLiveness: (body) => {
+      const check = state.faceCheck();
+      if (!check.ok) return { status: 422, body: { detail: { reason: check.reason, message: check.message, step: 0 } } };
+      let identify = null;
+      if (body.identify) {
+        identify = state.faceIdentify();
+        if (identify && typeof identify.status === 'number' && 'body' in identify) return identify;
+      }
+      return { ok: true, main_index: body.poses.indexOf('straight'), yaws: body.poses.map(() => 0), identify };
+    },
     delayMs: 0,
   };
   const routes = {
     '/scan-frames/kit': () => state.kit,
     '/scan-frames/single': () => state.single,
-    '/face/check': () => state.faceCheck,
-    '/face/verify': () => state.faceVerify,
-    '/face/identify': () => state.faceIdentify,
+    '/face/liveness': () => state.faceLiveness,
     '/face/index/add': () => state.faceIndexAdd,
     '/face/index/remove': () => state.faceIndexRemove,
   };
@@ -185,6 +194,7 @@ export const startApp = async (modelUrl) => {
   process.env.SINGLE_SCAN_CONFIDENCE_THRESHOLD = '0.8';
   process.env.API_RATE_LIMIT_MAX = '100000';
   process.env.SCAN_FRAME_RATE_LIMIT_MAX = '100000';
+  process.env.KIOSK_RATE_LIMIT_MAX = '100000';
   const { default: app } = await import('../../app.js');
   const { pool } = await import('../../config/db.js');
   const server = http.createServer(app);

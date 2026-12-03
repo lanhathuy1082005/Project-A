@@ -3,6 +3,7 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { requireRoles } from '../middleware/auth.js';
 import { requireKioskKey } from '../middleware/kioskKey.js';
 import { checkIn, identifyAtKiosk } from '../services/attendanceService.js';
+import { createChallenge } from '../services/faceChallenge.js';
 
 const wrap = (fn) => async (req, res, next) => {
   try { await fn(req, res); } catch (err) { next(err); }
@@ -25,7 +26,12 @@ const kioskLimiter = rateLimit({
 // Setup screen: is this key right?
 kioskRouter.get('/ping', requireKioskKey, (_req, res) => res.json({ ok: true }));
 
-// { image_b64 } -> { status: ok | no_class | already | retry | rejected, message, qr?, user_id? }
+// Liveness challenge for /identify and face registration:
+// -> { challenge_id, poses: e.g. ['left', 'straight', 'right'], expires_in }
+kioskRouter.post('/challenge', kioskLimiter, requireKioskKey, (_req, res) => res.json({ data: createChallenge() }));
+
+// { challenge_id, frames: [one image per pose] }
+//   -> { status: ok | no_class | already | retry | rejected, message, qr?, user_id? }
 kioskRouter.post('/identify', kioskLimiter, requireKioskKey, wrap(async (req, res) => {
   res.json({ data: await identifyAtKiosk(req.body ?? {}) });
 }));

@@ -7,6 +7,7 @@ import {
 
 let model;
 let app;
+let defaultLiveness;
 const cookies = {};
 const TZ = 'Asia/Bangkok';
 const KIOSK = { 'X-Kiosk-Key': KIOSK_KEY };
@@ -16,6 +17,7 @@ const FILES = { s1: `${crypto.randomUUID()}.jpg`, s2: `${crypto.randomUUID()}.jp
 before(async () => {
   await createTestDatabase();
   model = await startFakeModel();
+  defaultLiveness = model.faceLiveness;
   app = await startApp(model.url);
 });
 
@@ -42,7 +44,10 @@ const noMatch = (reason = 'no_match') => {
   model.faceIdentify = () => ({ match: null, distance: 0.6, second_distance: 0.65, threshold: 0.5, margin: 0.08, reason });
 };
 const identify = async (headers = KIOSK) => {
-  const res = await app.request('POST', '/api/kiosk/identify', { image_b64: FRAME }, null, headers);
+  const challenge = await app.request('POST', '/api/kiosk/challenge', null, null, KIOSK);
+  const { challenge_id, poses } = challenge.body.data;
+  const res = await app.request('POST', '/api/kiosk/identify',
+    { challenge_id, frames: poses.map(() => FRAME) }, null, headers);
   return res.status === 200 ? res.body.data : res;
 };
 const checkIn = (who, qr) => app.request('POST', '/api/attendance/check-in', { qr_text: qr }, cookies[who]);
@@ -210,6 +215,34 @@ describe('failures and suspicious cases', () => {
     model.faceIdentify = () => ({ status: 422, body: { detail: { reason: 'no_face', message: 'No face found.' } } });
     for (let i = 0; i < 4; i += 1) assert.equal((await identify()).status, 'rejected');
     assert.equal((await alerts()).length, 0);
+  });
+
+  test('a wrong pose is a plain rejection that says which step', async () => {
+    model.faceLiveness = () => ({ status: 422, body: { detail: { reason: 'wrong_pose', message: 'Turn your head to your left when asked.', step: 2 } } });
+    try {
+      const result = await identify();
+      assert.deepEqual([result.status, result.reason, result.step], ['rejected', 'wrong_pose', 2]);
+      assert.match(result.message, /left/);
+      assert.equal((await alerts()).length, 0);
+    } finally {
+      model.faceLiveness = defaultLiveness;
+    }
+  });
+
+  test('the kiosk asks the face service to identify the straight frame', async () => {
+    matchAs('s1');
+    await identify();
+    assert.equal(model.lastPath, '/face/liveness');
+    assert.equal(model.lastBody.identify, true);
+    assert.equal(model.lastBody.frames.length, 3);
+  });
+
+  test('a challenge cannot be reused for a second check-in', async () => {
+    const { challenge_id, poses } = (await app.request('POST', '/api/kiosk/challenge', null, null, KIOSK)).body.data;
+    const body = { challenge_id, frames: poses.map(() => FRAME) };
+    assert.equal((await app.request('POST', '/api/kiosk/identify', body, null, KIOSK)).status, 200);
+    const again = await app.request('POST', '/api/kiosk/identify', body, null, KIOSK);
+    assert.deepEqual([again.status, again.body.code], [400, 'challenge_expired']);
   });
 
   test('a match whose face file has no account behind it is treated as no match', async () => {
