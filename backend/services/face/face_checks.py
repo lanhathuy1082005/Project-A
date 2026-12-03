@@ -8,12 +8,14 @@ from typing import Any, Optional
 
 
 def combine_spoof(fasnet_real: bool, mn3_spoof: Optional[float], mn3_threshold: float,
-                  *, frontal: bool = True) -> bool:
+                  *, frontal: bool = True, fasnet_score: float = 1.0,
+                  turned_fake_min: float = 0.98) -> bool:
     """Real only if anti-spoof-mn3's spoof probability (when loaded) is at most the
-    threshold AND, on a frontal frame, MiniFASNet says real. MiniFASNet is trained on
-    faces looking at the camera: on turned heads it calls real faces fake with high
-    confidence (measured on the demo tablet), so there it is logged, not used."""
-    if frontal and not fasnet_real:
+    threshold, and MiniFASNet agrees: on a frontal frame it must say real; on a turned
+    head (where it is trained less) it refuses only when it says fake with confidence
+    of at least turned_fake_min. Measured with the demo's phone camera: real turned
+    faces got "fake" at 0.74-0.97, photos on a phone screen at 0.989-0.9999."""
+    if not fasnet_real and (frontal or fasnet_score >= turned_fake_min):
         return False
     return mn3_spoof is None or mn3_spoof <= mn3_threshold
 

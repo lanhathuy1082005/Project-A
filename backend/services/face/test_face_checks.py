@@ -50,7 +50,10 @@ class EvaluateFacesTest(unittest.TestCase):
         self.assertFalse(combine_spoof(False, None, 0.4))
 
     def test_minifasnet_only_decides_on_frontal_frames(self):
-        self.assertTrue(combine_spoof(False, 0.1, 0.4, frontal=False), "turned: MiniFASNet ignored")
+        self.assertTrue(combine_spoof(False, 0.1, 0.4, frontal=False, fasnet_score=0.97),
+                        "turned: a real face's 'fake' at 0.97 is not enough")
+        self.assertFalse(combine_spoof(False, 0.1, 0.4, frontal=False, fasnet_score=0.99),
+                         "turned: a photo's 'fake' at 0.99 refuses")
         self.assertFalse(combine_spoof(False, 0.1, 0.4, frontal=True))
         self.assertFalse(combine_spoof(True, 0.9, 0.4, frontal=False), "mn3 still decides on turned frames")
 

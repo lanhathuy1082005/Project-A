@@ -27,7 +27,10 @@ MODEL = "ArcFace"
 # MobileNetV3 on CelebA-Spoof, 128x128 RGB face crop -> [p_real, p_spoof].
 MN3_PATH = os.getenv("FACE_SPOOF_MN3_PATH") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "face_weights", "anti-spoof-mn3.onnx")
-MN3_THRESHOLD = float(os.getenv("FACE_SPOOF_MN3_THRESHOLD", "0.4"))  # the model author's demo default
+# Real phone-camera faces scored up to 0.42 and photos 0.03-0.90 (author's default: 0.4).
+MN3_THRESHOLD = float(os.getenv("FACE_SPOOF_MN3_THRESHOLD", "0.6"))
+# On turned frames MiniFASNet refuses only at this "fake" confidence or more.
+FASNET_TURNED_FAKE_MIN = float(os.getenv("FACE_FASNET_TURNED_FAKE_MIN", "0.98"))
 # The crop given to mn3, as a multiple of the detected face box (centred). Real
 # tablet frames scored lowest (most "real") at 1.2; the plain box gave up to 0.59.
 MN3_CROP = float(os.getenv("FACE_SPOOF_MN3_CROP", "1.2"))
@@ -125,7 +128,8 @@ def add_spoof_verdicts(image: np.ndarray, faces: list[dict[str, Any]], *, fronta
         is_real, score = _fasnet.analyze(image, (area["x"], area["y"], area["w"], area["h"]))
         mn3 = round(mn3_spoof_probability(image, area), 4) if _mn3 is not None else None
         face["fasnet_real"] = bool(is_real)
-        face["is_real"] = combine_spoof(bool(is_real), mn3, MN3_THRESHOLD, frontal=frontal)
+        face["is_real"] = combine_spoof(bool(is_real), mn3, MN3_THRESHOLD, frontal=frontal,
+                                        fasnet_score=float(score), turned_fake_min=FASNET_TURNED_FAKE_MIN)
         face["antispoof_score"] = round(float(score), 4)
         face["mn3_spoof"] = mn3
 
