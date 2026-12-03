@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import QRCode from 'react-qr-code'
 import KioskKeyGate from '../kiosk/KioskKeyGate.jsx'
+import ChallengePrompt from '../kiosk/ChallengePrompt.jsx'
+import { runFaceChallenge } from '../kiosk/faceChallenge.js'
 import { identifyFace } from '../kiosk/kioskApi.js'
 import { FACE_HINTS, useFaceCamera, useWakeLock } from '../kiosk/useFaceCamera.js'
 import { kioskStyles as s } from '../kiosk/kioskStyles.js'
 
-// Attendance kiosk, left open on a tablet. A frame is sent only after one face
-// has been in view for HOLD_MS; after every answer the page waits COOLDOWN_MS
-// before looking again. It never logs anyone in.
+// Attendance kiosk, left open on a tablet. Once one face has been in view for
+// HOLD_MS it runs a liveness challenge (look straight / turn left / turn right in
+// the server's random order, one frame each) and sends the frames; after every
+// answer the page waits COOLDOWN_MS before looking again. It never logs anyone in.
 const HOLD_MS = 1200
 const MESSAGE_MS = 4500
 const COOLDOWN_MS = 2500
@@ -16,25 +19,31 @@ const ERROR_BACKOFF_MS = 5000
 function AttendanceKiosk() {
   useWakeLock(true)
   const { videoRef, status, error: cameraError, capture } = useFaceCamera({ active: true })
-  const [phase, setPhase] = useState('watching') // watching | sending | showing | cooldown
+  const [phase, setPhase] = useState('watching') // watching | challenge | sending | showing | cooldown
   const [result, setResult] = useState(null)
+  const [prompt, setPrompt] = useState(null)
+  const mounted = useRef(true)
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const [secondsLeft, setSecondsLeft] = useState(0)
   const readySince = useRef(null)
 
-  // Send one frame once a single face has been held long enough.
+  // Run the challenge once a single face has been held long enough.
   useEffect(() => {
     if (phase !== 'watching') { readySince.current = null; return }
     if (status !== 'ready') { readySince.current = null; return }
     readySince.current ??= Date.now()
     const wait = Math.max(0, HOLD_MS - (Date.now() - readySince.current))
     const timer = setTimeout(async () => {
-      const frame = capture()
-      if (!frame) return
-      setPhase('sending')
+      setPhase('challenge')
       try {
-        const { data } = await identifyFace(frame.split(',')[1])
+        const { challengeId, frames } = await runFaceChallenge({
+          capture, onPrompt: setPrompt, isCancelled: () => !mounted.current,
+        })
+        setPhase('sending')
+        const { data } = await identifyFace(challengeId, frames)
         setResult(data)
       } catch (e) {
+        if (e.code === 'cancelled') return
         setResult({ status: 'error', message: e.message })
       }
       setPhase('showing')
@@ -88,7 +97,8 @@ function AttendanceKiosk() {
           <>
             <div style={s.videoWrap}>
               <video ref={videoRef} style={s.video} autoPlay playsInline muted />
-              <div style={s.hint} aria-live="polite">{hint}</div>
+              <ChallengePrompt prompt={prompt} />
+              {phase === 'challenge' ? null : <div style={s.hint} aria-live="polite">{hint}</div>}
             </div>
             <p style={s.text}>Look at the camera to check in to your class.</p>
             {cameraError ? <p style={s.error} role="alert">{cameraError}</p> : null}
