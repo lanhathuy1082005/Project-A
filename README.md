@@ -100,4 +100,8 @@ and unlock them with fingerprint / Face ID.
 - "Face service is unavailable": start the Python service (step 4) and wait for "index ready".
 - Face check tuning: the Python log prints `[face] liveness ... yaws=` per check; adjust
   `FACE_YAW_TURN_MIN` / `FACE_YAW_STRAIGHT_MAX`, or `FACE_YAW_FLIP=true` if left/right are swapped.
+- Metro crashes with `EINVAL: invalid argument, readlink '...node_modules...'`: OneDrive made some
+  installed files online-only. In PowerShell, in `my-app`: `attrib +P -U node_modules /S /D`
+  (always keep on this device), delete the folders named in the error, run `npm install`, then
+  `git checkout -- package-lock.json`.
 - Per-frame scan logging: `SCAN_DEBUG=true` in `backend/.env` (optionally `SCAN_DEBUG_SAVE_DIR`).
