@@ -3,7 +3,8 @@ import { NavLink, useNavigate, useLocation }  from 'react-router-dom'
 import { AuthContext }                        from '../context/AuthContext.jsx'
 import { logoutApi }                          from '../api/auth.api.js'
 import { getUnreadCountApi }                  from '../api/admin.api.js'
-import { TbBox, TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp } from 'react-icons/tb'
+import { TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp } from 'react-icons/tb'
+import BrandMark, { BrandName } from './BrandMark.jsx'
 import { PiHouseFill }                        from 'react-icons/pi'
 import { FiChevronRight, FiChevronLeft, FiUser } from 'react-icons/fi'
 
@@ -91,36 +92,16 @@ export default function Navbar() {
 
         {/* Logo / title */}
         <div style={{
-          display:      'flex',
-          alignItems:   'center',
-          gap:          '10px',
-          padding:      '0 16px',
-          marginBottom: '48px',
-          cursor:       'pointer',
+          display:       'flex',
+          flexDirection: collapsed ? 'row' : 'column',
+          alignItems:    collapsed ? 'center' : 'flex-start',
+          gap:           '10px',
+          padding:       '0 16px',
+          marginBottom:  '40px',
+          cursor:        'pointer',
         }} onClick={() => navigate('/')}>
-          <div style={{
-            width:           '38px',
-            height:          '38px',
-            minWidth:        '38px',
-            backgroundColor: '#fff',
-            borderRadius:    '10px',
-            display:         'flex',
-            alignItems:      'center',
-            justifyContent:  'center',
-          }}>
-            <TbBox size={22} color="#000" />
-          </div>
-          {!collapsed && (
-            <span style={{
-              color:      '#fff',
-              fontSize:   '13px',
-              fontWeight: 700,
-              lineHeight: 1.4,
-              whiteSpace: 'normal',
-            }}>
-              Asia Vietnam lab management system
-            </span>
-          )}
+          <BrandMark size={collapsed ? 38 : 46} variant={collapsed ? 'mark' : 'full'} />
+          {!collapsed && <BrandName size={13} />}
         </div>
 
         {/* Nav items */}

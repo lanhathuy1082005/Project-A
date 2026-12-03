@@ -8,7 +8,7 @@ import {
   type FreeTeacher, type NewRequest, type RequestOptions,
 } from '@/api/request.api';
 import { AppButton } from '@/components/ui/AppButton';
-import { BackToHomeButton } from '@/components/ui/BackToHomeButton';
+import { PageTop } from '@/components/brand/PageTop';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { DateTimeField } from '@/components/DateTimeField';
 import { useAuth } from '@/context/AuthContext';
@@ -155,8 +155,8 @@ export default function NewRequestScreen() {
 
   if (!options) {
     return (
-      <View style={[s.screen, s.content]}>
-        <BackToHomeButton />
+      <View style={s.screen}>
+        <PageTop />
         {loadError ? <InlineNotice message={loadError} tone="error" /> : <ActivityIndicator accessibilityLabel="Loading form" />}
       </View>
     );
@@ -164,7 +164,7 @@ export default function NewRequestScreen() {
 
   return (
     <View style={s.screen}>
-      <BackToHomeButton />
+      <PageTop />
       <ScrollView contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
         <Text style={s.title}>New request</Text>
         <Text style={s.description}>

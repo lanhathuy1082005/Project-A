@@ -33,7 +33,8 @@ export const handleReturn = async (req, res, next) => {
 
 export const handleGetMyReservations = async (req, res, next) => {
   try {
-    const result = await getMyReservations(req.session.user.id, req.pagination);
+    const scope = ['active', 'returned', 'all'].includes(req.query.scope) ? req.query.scope : 'active';
+    const result = await getMyReservations(req.session.user.id, req.pagination, scope);
     return res.status(200).json(result);
   } catch (err) { next(err); }
 };

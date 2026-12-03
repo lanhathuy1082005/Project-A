@@ -1,38 +1,39 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
 import { router } from 'expo-router';
-import { Colors, Spacing } from '@/constants/theme';
+import { Ionicons } from '@expo/vector-icons';
+import { Spacing } from '@/constants/theme';
+import { Brand, Radius } from '@/constants/brand';
 
-export function BackToHomeButton() {
+// Red "Return to Homepage" pill from the design's scan screen.
+export function BackToHomeButton({ label = 'Return to Homepage' }: { label?: string }) {
   return (
     <Pressable
-      accessibilityLabel="Back to Home"
+      accessibilityLabel="Return to Homepage"
       accessibilityRole="button"
       onPress={() => router.replace('/home')}
-      style={styles.button}
+      style={({ pressed }) => [styles.button, pressed && styles.pressed]}
     >
-      <Text style={styles.arrow}>←</Text>
-      <Text style={styles.label}>Home</Text>
+      <Ionicons name="arrow-back" size={18} color="#ffffff" />
+      <Text style={styles.label}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 48,
+    minHeight: 38,
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
-    gap: Spacing.one,
+    gap: Spacing.two,
     paddingHorizontal: Spacing.three,
+    borderRadius: Radius.pill,
+    backgroundColor: Brand.red,
   },
-  arrow: {
-    color: Colors.light.text,
-    fontSize: 22,
-    fontWeight: '600',
-  },
+  pressed: { opacity: 0.85 },
   label: {
-    color: Colors.light.text,
-    fontSize: 15,
-    fontWeight: '600',
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

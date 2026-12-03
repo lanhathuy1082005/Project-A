@@ -220,8 +220,14 @@ function parseReservationPage(value: unknown): ReservationPage {
   return { data: value.data.map(parseReservation), total };
 }
 
-export async function getMyReservationsApi(page: number, limit: number): Promise<ReservationPage> {
-  const query = new URLSearchParams({ page: String(page), limit: String(limit) });
+export type HistoryScope = 'active' | 'returned' | 'all';
+
+export async function getMyReservationsApi(
+  page: number,
+  limit: number,
+  scope: HistoryScope = 'active',
+): Promise<ReservationPage> {
+  const query = new URLSearchParams({ page: String(page), limit: String(limit), scope });
   return parseReservationPage(await client.get(`/api/reservations/me?${query.toString()}`));
 }
 

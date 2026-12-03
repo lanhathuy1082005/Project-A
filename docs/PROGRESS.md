@@ -27,7 +27,8 @@
 
 ## Done
 - loan-scan-flow, phase1-4 branches (see git log); phase5-admin-demo (PR #4): admin web
-  pages, same-origin serving, set-ip, reset:demo, README startup steps.
+  pages, same-origin serving, set-ip, reset:demo, README startup steps; Project-B UI port
+  (phu1009/Project-B-Qualcomm-Lab dbeec05: branding, webcam QR, remember-login, History scope).
 - feature/face-liveness: liveness challenge (Python 29 tests, backend face tests updated).
 
 ## Next

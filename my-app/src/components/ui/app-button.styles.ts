@@ -1,32 +1,53 @@
 import { StyleSheet } from 'react-native';
-import { Colors, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
+import { Brand, Radius } from '@/constants/brand';
 
 export const buttonStyles = StyleSheet.create({
   button: {
-    minHeight: 48,
+    minHeight: 50,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.three,
-    borderWidth: 1,
-    borderRadius: 8,
+    borderWidth: 1.5,
+    borderRadius: Radius.md,
+  },
+  small: {
+    minHeight: 34,
+    paddingHorizontal: Spacing.two + 4,
+    borderRadius: Radius.sm,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
   },
   primary: {
-    backgroundColor: Colors.light.text,
-    borderColor: Colors.light.text,
+    backgroundColor: Brand.red,
+    borderColor: Brand.red,
   },
   secondary: {
-    backgroundColor: Colors.light.background,
-    borderColor: Colors.light.textSecondary,
+    backgroundColor: Brand.white,
+    borderColor: Brand.line,
   },
-  primaryText: {
-    color: Colors.light.background,
-    fontWeight: '600',
+  dark: {
+    backgroundColor: Brand.black,
+    borderColor: Brand.black,
   },
-  secondaryText: {
-    color: Colors.light.text,
-    fontWeight: '600',
+  'outline-light': {
+    backgroundColor: 'transparent',
+    borderColor: '#ffffff66',
+  },
+  text: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  smallText: {
+    fontSize: 13,
+  },
+  pressed: {
+    opacity: 0.85,
   },
   disabled: {
-    opacity: 0.55,
+    opacity: 0.5,
   },
 });

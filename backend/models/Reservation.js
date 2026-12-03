@@ -1,17 +1,21 @@
 import { pool } from '../config/db.js';
 
-export const getUserReservations = async (user_id, { limit, offset }) => {
+// scope: 'active' (default) = not returned yet; 'returned'; 'all'.
+export const getUserReservations = async (user_id, { limit, offset }, scope = 'active') => {
+  const filter = scope === 'all' ? ''
+    : scope === 'returned' ? 'AND actual_return_date IS NOT NULL'
+      : 'AND actual_return_date IS NULL';
   const [rows, count] = await Promise.all([
     pool.query(
       `SELECT * FROM v_reservations
        WHERE user_id = $1
-       AND actual_return_date IS NULL
-       ORDER BY borrow_date DESC
+       ${filter}
+       ORDER BY (actual_return_date IS NULL) DESC, borrow_date DESC
        LIMIT $2 OFFSET $3`,
       [user_id, limit, offset]
     ),
     pool.query(
-      `SELECT COUNT(*) FROM v_reservations WHERE user_id = $1 AND actual_return_date IS NULL`,
+      `SELECT COUNT(*) FROM v_reservations WHERE user_id = $1 ${filter}`,
       [user_id]
     ),
   ]);

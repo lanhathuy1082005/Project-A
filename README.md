@@ -37,7 +37,7 @@ Run each in its own terminal, in this order.
    stopped: `npm run reset:demo -- --yes`. It backs up to `database/backups/`, then clears
    loans, requests, attendance, notifications, faces and every non-admin user (they sign up
    again on their next login). Items, units, QR links, labs, classes and admins are kept.
-3. **Demo data** — `npm run seed:demo` creates a class starting *now* (teacher1 with
+3. **Demo data** — `npm run seed:demo` (demo passwords and devices: see *Demo accounts*) creates a class starting *now* (teacher1 with
    user1–user4) and links every item to it. `npm run seed:demo -- --starts-in 60`
    demos "class in one hour". user5 has no classes (shows the request flow).
 4. **Python face + scan service** (stays on this PC; only Node calls it):
@@ -78,6 +78,14 @@ tunnel, forward to port 3000 and set `TRUST_PROXY=true`.
 From the mock directory (`backend/services/mockDirectory.js`): students `user1`–`user5`,
 teachers `teacher1`–`teacher3`. An account is created on its **first login with the
 password typed then**. The admin account is the existing `admin` user.
+
+`npm run seed:demo` also resets every existing directory account's password to its id
+(`user1`/`user1`, `teacher1`/`teacher1`) so presenters are never locked out, and adds the real
+lab devices (one item per single-item model class; an existing kit item is reused). This is
+for demos only: anyone who knows an id can sign in as that person afterwards.
+
+The app can remember the id and password ("Remember password") in the phone's secure storage
+and unlock them with fingerprint / Face ID.
 
 ## Tests
 

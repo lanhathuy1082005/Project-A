@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   getMyReservationsApi,
+  type HistoryScope,
   type Reservation,
 } from '@/api/reservation.api';
 import { getErrorMessage } from '@/api/client';
@@ -8,6 +9,7 @@ import { getErrorMessage } from '@/api/client';
 const PAGE_SIZE = 20;
 
 interface ReservationResult {
+  scope: HistoryScope;
   page: number;
   requestVersion: number;
   data: Reservation[];
@@ -15,7 +17,7 @@ interface ReservationResult {
   error: string | null;
 }
 
-export function useMyReservations() {
+export function useMyReservations(scope: HistoryScope = 'active') {
   const [page, setPage] = useState(1);
   const [requestVersion, setRequestVersion] = useState(0);
   const [result, setResult] = useState<ReservationResult | null>(null);
@@ -23,7 +25,7 @@ export function useMyReservations() {
   useEffect(() => {
     let active = true;
 
-    getMyReservationsApi(page, PAGE_SIZE)
+    getMyReservationsApi(page, PAGE_SIZE, scope)
       .then((response) => {
         if (!active) return;
         const lastPage = Math.max(1, Math.ceil(response.total / PAGE_SIZE));
@@ -32,6 +34,7 @@ export function useMyReservations() {
           return;
         }
         setResult({
+          scope,
           page,
           requestVersion,
           data: response.data,
@@ -42,6 +45,7 @@ export function useMyReservations() {
       .catch((requestError: unknown) => {
         if (!active) return;
         setResult({
+          scope,
           page,
           requestVersion,
           data: [],
@@ -56,14 +60,14 @@ export function useMyReservations() {
     return () => {
       active = false;
     };
-  }, [page, requestVersion]);
+  }, [page, requestVersion, scope]);
 
   const refetch = useCallback(() => {
     setRequestVersion((current) => current + 1);
   }, []);
 
   const isCurrentResult =
-    result?.page === page && result.requestVersion === requestVersion;
+    result?.scope === scope && result.page === page && result.requestVersion === requestVersion;
 
   return {
     data: isCurrentResult ? result.data : [],

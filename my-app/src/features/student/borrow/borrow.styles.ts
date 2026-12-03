@@ -1,10 +1,15 @@
 import { StyleSheet } from 'react-native';
-import { Colors, Spacing } from '@/constants/theme';
+import { Spacing } from '@/constants/theme';
+import { Brand } from '@/constants/brand';
 
 export const borrowStyles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Colors.light.background,
+    backgroundColor: Brand.black,
+  },
+  top: {
+    paddingHorizontal: 20,
+    paddingBottom: 8,
   },
   scroll: {
     flex: 1,
@@ -13,22 +18,53 @@ export const borrowStyles = StyleSheet.create({
     flexGrow: 1,
     gap: Spacing.three,
     justifyContent: 'center',
-    padding: Spacing.four,
+    paddingHorizontal: 20,
+    paddingTop: Spacing.three,
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
-  title: {
-    color: Colors.light.text,
-    fontSize: 24,
-    fontWeight: '700',
+  hint: {
+    color: '#8C8C96',
+    fontSize: 15,
+    textAlign: 'center',
   },
-  description: {
-    color: Colors.light.textSecondary,
+  success: {
+    alignItems: 'center',
+    gap: 10,
   },
-  input: {
-    minHeight: 48,
-    borderWidth: 1,
-    borderColor: Colors.light.textSecondary,
-    borderRadius: 8,
-    paddingHorizontal: Spacing.three,
-    color: Colors.light.text,
+  checkRing: {
+    width: 190,
+    height: 190,
+    marginBottom: 18,
+    borderRadius: 95,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#16231E',
+  },
+  checkCircle: {
+    width: 130,
+    height: 130,
+    borderRadius: 65,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 4,
+    borderColor: '#3DDC97',
+    backgroundColor: '#0B1712',
+  },
+  successTitle: {
+    color: '#ffffff',
+    fontSize: 26,
+    fontWeight: '800',
+  },
+  successText: {
+    color: '#A8A8B2',
+    fontSize: 14,
+    textAlign: 'center',
+  },
+  successActions: {
+    alignSelf: 'stretch',
+    gap: 12,
+    marginTop: 24,
   },
 });
