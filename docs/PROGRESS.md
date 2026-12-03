@@ -9,7 +9,9 @@
   now, else approved window (`borrow_permissions`), else 403 `request_required`.
 - Notifications in-app only (event ones in the event's transaction, minute job deduped).
 - Requests: approvers per type (see requestService.js header); approval creates the window.
-- Faces: one face ≥112 px + anti-spoofing; UUID files in `FACE_STORAGE_DIR` (`user_faces`).
+- Faces: one face ≥112 px + MiniFASNet; liveness challenge (straight/left/right, server's
+  random order, nose-vs-eyes yaw, same person) via `/face/liveness`; MTCNN default
+  (`FACE_DETECTOR=retinaface` ~4 s/frame here). UUID files in `FACE_STORAGE_DIR`.
 - Kiosk (Phase 4): `KIOSK_KEY` entered once per tablet; no PIN, no login on the tablet.
   Registration (`/face/register`) for any directory student/teacher, never overwrites
   (admin clears via `DELETE /api/admin/users/:id/face`); creates the account with no
@@ -24,15 +26,12 @@
   items, units, QR links, labs, classes, admins); see `docs/DEMO_OVERVIEW.md`.
 
 ## Done
-- loan-scan-flow, phase1-fixes, phase2-foundations, phase3-requests (see git log).
-- feature/phase4-attendance (107 backend + 17 Python tests): migrations 017–018 (old
-  attendance rows deleted), face index + /face/identify, kiosk + check-in, app Check in.
-- feature/phase5-admin-demo (119 backend tests): admin web pages (classes teacher picker,
-  requests, returns to check with flags + counts, QR stickers, faces, notifications badge),
-  same-origin serving, set-ip script, README startup steps.
+- loan-scan-flow, phase1-4 branches (see git log); phase5-admin-demo (PR #4): admin web
+  pages, same-origin serving, set-ip, reset:demo, README startup steps.
+- feature/face-liveness: liveness challenge (Python 29 tests, backend face tests updated).
 
 ## Next
-- Phases 1–5 done (PR #4). Next: a full run on real devices (phones, tablet, faces).
+- Second anti-spoofing model (anti-spoof-mn3, needs a download); tune yaw on the tablet.
 
 ## Open
 - Not yet tried with real faces, a tablet or a phone camera. Admin pages not seen logged

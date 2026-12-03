@@ -107,8 +107,11 @@ admin approves the return, every watcher gets a notification.
 1. Enter the kiosk key once (`X-Kiosk-Key` header, checked against `KIOSK_KEY`).
 2. Type the borrower id → `POST /api/auth/face/check-student { id, mode }` (any directory
    borrower, student or teacher; admins refused).
-3. Look at the camera → `POST /api/auth/face/capture { dataUrl }` → a `faceToken`. Python checks:
-   exactly one face, at least 112 px, detection confidence ≥ 0.9, anti-spoofing.
+3. Liveness challenge: `POST /api/kiosk/challenge` gives straight / left / right in a random
+   order; the page prompts each one and takes a frame → `POST /api/auth/face/capture
+   { challenge_id, frames }` → a `faceToken`. Python checks every frame: one face, at least
+   112 px, anti-spoofing, the head pointing the way asked (nose vs eyes), and the same person
+   in all frames. Only the straight frame is kept.
 4. `POST /api/auth/face/verify { user_id, faceToken, mode }` → the face is saved in
    `user_faces` + `backend/storage/faces/` and added to the face index.
 
@@ -117,7 +120,8 @@ Registration never replaces an existing face. The admin clears it in `/admin/fac
 
 ## 9. Attendance (kiosk `/kiosk` → app → Check in)
 
-1. The kiosk camera sends frames → `POST /api/kiosk/identify { image_b64 }` (kiosk key).
+1. The kiosk runs the same liveness challenge and sends the frames → `POST /api/kiosk/identify
+   { challenge_id, frames }` (kiosk key). A wrong pose or a changed face is a `rejected` result.
    Python compares the face with every registered face (ArcFace). A match must be under
    0.5 and beat the next person by 0.08.
 2. Output `status`:

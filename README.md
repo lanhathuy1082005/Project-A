@@ -86,4 +86,6 @@ password typed then**. The admin account is the existing `admin` user.
 - App says it cannot reach the API: run `npm run set-ip`, restart the backend, `npx expo start -c`.
 - Kiosk page stuck on "Loading…" or camera blocked: open it with `https://`, not `http://`.
 - "Face service is unavailable": start the Python service (step 4) and wait for "index ready".
+- Face check tuning: the Python log prints `[face] liveness ... yaws=` per check; adjust
+  `FACE_YAW_TURN_MIN` / `FACE_YAW_STRAIGHT_MAX`, or `FACE_YAW_FLIP=true` if left/right are swapped.
 - Per-frame scan logging: `SCAN_DEBUG=true` in `backend/.env` (optionally `SCAN_DEBUG_SAVE_DIR`).
