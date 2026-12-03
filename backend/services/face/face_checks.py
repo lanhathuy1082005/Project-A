@@ -7,17 +7,16 @@ least FACE_MIN_SIZE_PX wide and tall, and (when anti-spoofing is on) judged real
 from typing import Any, Optional
 
 
-def combine_spoof(fasnet_real: bool, mn3_spoof: Optional[float], mn3_threshold: float,
-                  *, frontal: bool = True, fasnet_score: float = 1.0,
-                  turned_fake_min: float = 0.98) -> bool:
-    """Real only if anti-spoof-mn3's spoof probability (when loaded) is at most the
-    threshold, and MiniFASNet agrees: on a frontal frame it must say real; on a turned
-    head (where it is trained less) it refuses only when it says fake with confidence
-    of at least turned_fake_min. Measured with the demo's phone camera: real turned
-    faces got "fake" at 0.74-0.97, photos on a phone screen at 0.989-0.9999."""
-    if not fasnet_real and (frontal or fasnet_score >= turned_fake_min):
-        return False
-    return mn3_spoof is None or mn3_spoof <= mn3_threshold
+def combine_spoof(fasnet_real: bool, *, frontal: bool = True) -> bool:
+    """The anti-spoofing gate: MiniFASNet's verdict on the straight frame only.
+
+    Measured with the demo's phone camera (docs/anti-spoofing-decisions.docx):
+    MiniFASNet judged every straight real frame correctly, but on turned heads it
+    called real faces fake (P(fake) up to 0.97, photos 0.97-1.00), so turned frames
+    are covered by the pose, same-person and QR checks instead. anti-spoof-mn3 is
+    logged only: compression drove its score to ~0 for photos too, and it missed
+    a photo outright."""
+    return fasnet_real if frontal else True
 
 MESSAGES = {
     "no_face": "No face found. Look straight at the camera in good light.",

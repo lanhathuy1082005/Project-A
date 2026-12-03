@@ -41,21 +41,11 @@ class EvaluateFacesTest(unittest.TestCase):
         rules = {**RULES, "anti_spoofing": False}
         self.assertTrue(evaluate_faces([face(is_real=False)], **rules)["ok"])
 
-    def test_both_spoof_models_must_say_real(self):
-        self.assertTrue(combine_spoof(True, 0.1, 0.4))
-        self.assertTrue(combine_spoof(True, 0.4, 0.4), "at the threshold still real")
-        self.assertFalse(combine_spoof(True, 0.41, 0.4), "second model says spoof")
-        self.assertFalse(combine_spoof(False, 0.0, 0.4), "MiniFASNet says spoof")
-        self.assertTrue(combine_spoof(True, None, 0.4), "second model not installed")
-        self.assertFalse(combine_spoof(False, None, 0.4))
-
-    def test_minifasnet_only_decides_on_frontal_frames(self):
-        self.assertTrue(combine_spoof(False, 0.1, 0.4, frontal=False, fasnet_score=0.97),
-                        "turned: a real face's 'fake' at 0.97 is not enough")
-        self.assertFalse(combine_spoof(False, 0.1, 0.4, frontal=False, fasnet_score=0.99),
-                         "turned: a photo's 'fake' at 0.99 refuses")
-        self.assertFalse(combine_spoof(False, 0.1, 0.4, frontal=True))
-        self.assertFalse(combine_spoof(True, 0.9, 0.4, frontal=False), "mn3 still decides on turned frames")
+    def test_minifasnet_decides_on_the_straight_frame_only(self):
+        self.assertTrue(combine_spoof(True))
+        self.assertFalse(combine_spoof(False), "straight frame judged fake")
+        self.assertTrue(combine_spoof(False, frontal=False), "turned frames are not judged by it")
+        self.assertTrue(combine_spoof(True, frontal=False))
 
     def test_messages_are_user_facing(self):
         result = evaluate_faces([], **RULES)

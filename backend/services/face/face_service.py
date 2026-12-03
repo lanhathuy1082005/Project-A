@@ -85,7 +85,7 @@ async def lifespan(app: FastAPI):
     if FACE_ANTI_SPOOFING:
         second = pipeline.second_spoof_model()
         log.info("Face anti-spoofing enabled: MiniFASNet + %s",
-                 f"anti-spoof-mn3 ({second})" if second else "no second model")
+                 f"anti-spoof-mn3, logged only ({second})" if second else "no second model")
         if not second:
             log.warning("Second anti-spoofing model not found at %s; see README (Python step)",
                         pipeline.MN3_PATH)

@@ -9,7 +9,7 @@
   now, else approved window (`borrow_permissions`), else 403 `request_required`.
 - Notifications in-app only (event ones in the event's transaction, minute job deduped).
 - Requests: approvers per type (see requestService.js header); approval creates the window.
-- Faces: one face ≥112 px; anti-spoof-mn3 on every frame, MiniFASNet on straight ones; liveness challenge (straight/left/right, server's
+- Faces: one face ≥112 px; MiniFASNet on the straight frame (mn3 logged only, see docx); liveness challenge (straight/left/right, server's
   random order, nose-vs-eyes yaw, same person) via `/face/liveness`; MTCNN default
   (`FACE_DETECTOR=retinaface` ~4 s/frame here). UUID files in `FACE_STORAGE_DIR`.
 - Kiosk (Phase 4): `KIOSK_KEY` entered once per tablet; no PIN, no login on the tablet.
