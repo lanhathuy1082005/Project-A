@@ -128,11 +128,11 @@ def decode_face_image(image_b64: str) -> np.ndarray:
     return rgb[:, :, ::-1].copy()
 
 
-def check_frame(image: np.ndarray) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def check_frame(image: np.ndarray, pose: str = "straight") -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Face rules for one frame; returns (evaluate_faces result, detected faces)."""
     faces = [f for f in pipeline.detect(image) if f["confidence"] >= FACE_MIN_DETECTION_CONFIDENCE]
     if FACE_ANTI_SPOOFING and len(faces) == 1:
-        pipeline.add_spoof_verdicts(image, faces)
+        pipeline.add_spoof_verdicts(image, faces, frontal=pose == "straight")
     result = evaluate_faces(
         faces,
         min_size_px=FACE_MIN_SIZE_PX,
@@ -258,8 +258,8 @@ def face_liveness(req: LivenessRequest):
 
     images = [decode_face_image(frame) for frame in req.frames]
     checks, faces, yaws = [], [], []
-    for image in images:
-        check, found = check_frame(image)
+    for image, pose in zip(images, req.poses):
+        check, found = check_frame(image, pose)
         checks.append(check)
         faces.append(found[0] if check["ok"] else None)
         yaws.append(liveness.yaw_ratio(found[0]["facial_area"], flip=FACE_YAW_FLIP) if check["ok"] else None)

@@ -49,6 +49,11 @@ class EvaluateFacesTest(unittest.TestCase):
         self.assertTrue(combine_spoof(True, None, 0.4), "second model not installed")
         self.assertFalse(combine_spoof(False, None, 0.4))
 
+    def test_minifasnet_only_decides_on_frontal_frames(self):
+        self.assertTrue(combine_spoof(False, 0.1, 0.4, frontal=False), "turned: MiniFASNet ignored")
+        self.assertFalse(combine_spoof(False, 0.1, 0.4, frontal=True))
+        self.assertFalse(combine_spoof(True, 0.9, 0.4, frontal=False), "mn3 still decides on turned frames")
+
     def test_messages_are_user_facing(self):
         result = evaluate_faces([], **RULES)
         self.assertIn("No face found", result["message"])

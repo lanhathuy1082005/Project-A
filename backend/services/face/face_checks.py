@@ -7,10 +7,13 @@ least FACE_MIN_SIZE_PX wide and tall, and (when anti-spoofing is on) judged real
 from typing import Any, Optional
 
 
-def combine_spoof(fasnet_real: bool, mn3_spoof: Optional[float], mn3_threshold: float) -> bool:
-    """Real only if MiniFASNet says real AND (when loaded) anti-spoof-mn3's spoof
-    probability is at most the threshold. The two models make different mistakes."""
-    if not fasnet_real:
+def combine_spoof(fasnet_real: bool, mn3_spoof: Optional[float], mn3_threshold: float,
+                  *, frontal: bool = True) -> bool:
+    """Real only if anti-spoof-mn3's spoof probability (when loaded) is at most the
+    threshold AND, on a frontal frame, MiniFASNet says real. MiniFASNet is trained on
+    faces looking at the camera: on turned heads it calls real faces fake with high
+    confidence (measured on the demo tablet), so there it is logged, not used."""
+    if frontal and not fasnet_real:
         return False
     return mn3_spoof is None or mn3_spoof <= mn3_threshold
 

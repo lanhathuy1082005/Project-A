@@ -28,6 +28,9 @@ MODEL = "ArcFace"
 MN3_PATH = os.getenv("FACE_SPOOF_MN3_PATH") or os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "face_weights", "anti-spoof-mn3.onnx")
 MN3_THRESHOLD = float(os.getenv("FACE_SPOOF_MN3_THRESHOLD", "0.4"))  # the model author's demo default
+# The crop given to mn3, as a multiple of the detected face box (centred). Real
+# tablet frames scored lowest (most "real") at 1.2; the plain box gave up to 0.59.
+MN3_CROP = float(os.getenv("FACE_SPOOF_MN3_CROP", "1.2"))
 MN3_MEAN = np.array([151.2405, 119.5950, 107.8395], dtype=np.float32)
 MN3_SCALE = np.array([63.0105, 56.4570, 55.0035], dtype=np.float32)
 
@@ -61,8 +64,11 @@ def second_spoof_model() -> Optional[str]:
 
 
 def mn3_spoof_probability(image: np.ndarray, area: dict[str, Any]) -> float:
-    x, y, w, h = area["x"], area["y"], area["w"], area["h"]
-    crop = image[max(0, y):y + h, max(0, x):x + w]
+    cx, cy = area["x"] + area["w"] / 2, area["y"] + area["h"] / 2
+    half_w, half_h = area["w"] * MN3_CROP / 2, area["h"] * MN3_CROP / 2
+    x1, y1 = int(max(0, cx - half_w)), int(max(0, cy - half_h))
+    x2, y2 = int(min(image.shape[1], cx + half_w)), int(min(image.shape[0], cy + half_h))
+    crop = image[y1:y2, x1:x2]
     rgb = cv2.cvtColor(cv2.resize(crop, (128, 128)), cv2.COLOR_BGR2RGB).astype(np.float32)
     blob = ((rgb - MN3_MEAN) / MN3_SCALE).transpose(2, 0, 1)[None]
     _mn3.setInput(blob)
@@ -111,15 +117,15 @@ def detect(image: np.ndarray) -> list[dict[str, Any]]:
     return faces
 
 
-def add_spoof_verdicts(image: np.ndarray, faces: list[dict[str, Any]]) -> None:
-    """Sets is_real / antispoof_score (MiniFASNet) and mn3_spoof on each face;
-    is_real needs both models to agree the face is real."""
+def add_spoof_verdicts(image: np.ndarray, faces: list[dict[str, Any]], *, frontal: bool = True) -> None:
+    """Sets is_real / antispoof_score (MiniFASNet) and mn3_spoof on each face; see
+    combine_spoof for how they decide (frontal: the frame asked for a straight look)."""
     for face in faces:
         area = face["facial_area"]
         is_real, score = _fasnet.analyze(image, (area["x"], area["y"], area["w"], area["h"]))
         mn3 = round(mn3_spoof_probability(image, area), 4) if _mn3 is not None else None
         face["fasnet_real"] = bool(is_real)
-        face["is_real"] = combine_spoof(bool(is_real), mn3, MN3_THRESHOLD)
+        face["is_real"] = combine_spoof(bool(is_real), mn3, MN3_THRESHOLD, frontal=frontal)
         face["antispoof_score"] = round(float(score), 4)
         face["mn3_spoof"] = mn3
 
