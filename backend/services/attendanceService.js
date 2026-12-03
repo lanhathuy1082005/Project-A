@@ -40,9 +40,10 @@ export const findOpenSession = async (db, userId) => {
       WHERE (t.teacher_id = $1
              OR EXISTS (SELECT 1 FROM timetable_user tu WHERE tu.timetable_id = t.id AND tu.user_id = $1))
         AND t.day_of_week = EXTRACT(DOW FROM (SELECT ts FROM now_local))
-        AND (SELECT ts FROM now_local)::time
-              BETWEEN t.start_time - make_interval(mins => $3)
-                  AND t.start_time + make_interval(mins => $4)
+        -- timestamps, not times of day: "10 min before 00:05" must not wrap to 23:55
+        AND (SELECT ts FROM now_local)
+              BETWEEN (SELECT ts FROM now_local)::date + t.start_time - make_interval(mins => $3)
+                  AND (SELECT ts FROM now_local)::date + t.start_time + make_interval(mins => $4)
       ORDER BY t.start_time
       LIMIT 1`,
     [userId, labTimeZone(), openBefore(), openAfter()],

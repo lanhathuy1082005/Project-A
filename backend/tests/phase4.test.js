@@ -28,6 +28,9 @@ after(async () => {
 
 beforeEach(async () => {
   await seed(app.pool);
+  // The seed's all-day class starts at 00:00, so its check-in window is open until
+  // 00:20; these tests give s2 its own class, so keep s2 out of that one.
+  await app.pool.query("DELETE FROM timetable_user WHERE timetable_id = 1 AND user_id = 's2'");
   for (const [user, file] of Object.entries(FILES))
     await app.pool.query('INSERT INTO user_faces (user_id, file_name) VALUES ($1, $2)', [user, file]);
   matchAs('s1');
