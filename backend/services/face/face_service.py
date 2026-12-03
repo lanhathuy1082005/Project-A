@@ -22,16 +22,17 @@ from fastapi            import FastAPI, HTTPException, status
 from contextlib import asynccontextmanager
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic           import BaseModel
-from deepface          import DeepFace
 
 if __package__:
     from .scan_service import router as scan_router, load_scan_models
     from .face_checks import evaluate_faces
     from .face_index import FaceIndex
+    from . import face_liveness as liveness, face_pipeline as pipeline
 else:
     from scan_service import router as scan_router, load_scan_models
     from face_checks import evaluate_faces
     from face_index import FaceIndex
+    import face_liveness as liveness, face_pipeline as pipeline
 
 log = logging.getLogger("uvicorn.error")
 
@@ -57,23 +58,27 @@ FACE_MAX_IMAGE_BYTES = 8 * 1024 * 1024
 FACE_IDENTIFY_THRESHOLD = float(os.getenv("FACE_IDENTIFY_THRESHOLD", "0.5"))
 FACE_IDENTIFY_MARGIN = float(os.getenv("FACE_IDENTIFY_MARGIN", "0.08"))
 FACE_INDEX = FaceIndex()
+# Liveness challenge (see face_liveness.py): yaw ratio limits for "straight" and
+# "turned", the most two frames of one person may differ, and a mirror switch.
+FACE_YAW_STRAIGHT_MAX = float(os.getenv("FACE_YAW_STRAIGHT_MAX", "0.10"))
+FACE_YAW_TURN_MIN = float(os.getenv("FACE_YAW_TURN_MIN", "0.20"))
+FACE_YAW_FLIP = os.getenv("FACE_YAW_FLIP", "false").lower() == "true"
+FACE_SAME_PERSON_MAX = float(os.getenv("FACE_SAME_PERSON_MAX", "0.55"))
 
 
 # ── App ───────────────────────────────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    DeepFace.build_model("ArcFace")
+    try:
+        # RetinaFace, ArcFace and (on first run downloads) the MiniFASNet weights,
+        # loaded now so the first request does not stall and a failure is visible.
+        pipeline.load_models(FACE_ANTI_SPOOFING)
+    except Exception as error:
+        raise RuntimeError(
+            "Face models could not be loaded. Fix the error below, or set "
+            "FACE_ANTI_SPOOFING=false in backend/.env if only anti-spoofing fails."
+        ) from error
     if FACE_ANTI_SPOOFING:
-        # Loads (and on first run downloads) DeepFace's MiniFASNet weights now,
-        # so the first registration does not stall and a failure is visible.
-        try:
-            from deepface.models.spoofing import FasNet
-            FasNet.Fasnet()
-        except Exception as error:
-            raise RuntimeError(
-                "Face anti-spoofing could not be loaded. Fix the error below, or set "
-                "FACE_ANTI_SPOOFING=false in backend/.env to run without it."
-            ) from error
         log.info("Face anti-spoofing enabled")
     else:
         log.warning("Face anti-spoofing is OFF (FACE_ANTI_SPOOFING=false)")
@@ -94,33 +99,7 @@ app.add_middleware(
 )
 
 
-# ── DTOs ─────────────────────────────────────────────────────────────────────
-
-class VerifyRequest(BaseModel):
-    user_id:        str
-    reference_file: str   # the user's stored face file name (user_faces.file_name)
-    image_b64:      str   # base64-encoded JPEG/PNG from AuthService
-
-
-class VerifyResponse(BaseModel):
-    verified:  bool
-    distance:  float
-    threshold: float
-
-
-class FaceCheckRequest(BaseModel):
-    image_b64: str
-
-
-class FaceCheckResponse(BaseModel):
-    ok:              bool
-    reason:          Optional[str]   # no_face | multiple_faces | face_too_small | spoof
-    message:         str             # safe to show to the user
-    face_count:      int
-    face_size:       Optional[int]
-    is_real:         Optional[bool]
-    antispoof_score: Optional[float]
-
+# ── Frames ───────────────────────────────────────────────────────────────────
 
 def decode_face_image(image_b64: str) -> np.ndarray:
     """base64 (optionally a data: URL) -> BGR array as DeepFace expects."""
@@ -140,74 +119,32 @@ def decode_face_image(image_b64: str) -> np.ndarray:
     return rgb[:, :, ::-1].copy()
 
 
-def check_face(image: np.ndarray) -> dict[str, Any]:
-    faces = DeepFace.extract_faces(
-        img_path=image,
-        detector_backend=FaceService.DETECTOR,
-        enforce_detection=False,
-        align=True,
-        anti_spoofing=FACE_ANTI_SPOOFING,
-    )
+def check_frame(image: np.ndarray) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Face rules for one frame; returns (evaluate_faces result, detected faces)."""
+    faces = [f for f in pipeline.detect(image) if f["confidence"] >= FACE_MIN_DETECTION_CONFIDENCE]
+    if FACE_ANTI_SPOOFING and len(faces) == 1:
+        pipeline.add_spoof_verdicts(image, faces)
     result = evaluate_faces(
         faces,
         min_size_px=FACE_MIN_SIZE_PX,
         min_confidence=FACE_MIN_DETECTION_CONFIDENCE,
         anti_spoofing=FACE_ANTI_SPOOFING,
     )
-    log.info("[face] check ok=%s reason=%s faces=%s size=%s real=%s score=%s",
-             result["ok"], result["reason"], result["face_count"], result["face_size"],
-             result["is_real"], result["antispoof_score"])
-    return result
+    return result, faces
 
 
-def require_good_face(image: np.ndarray) -> None:
-    """422 with {reason, message} unless the image passes every face rule."""
-    result = check_face(image)
-    if not result["ok"]:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            {"reason": result["reason"], "message": result["message"]},
-        )
+def reject(reason: str, message: str, step: Optional[int] = None):
+    raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        {"reason": reason, "message": message, "step": step})
 
 
-# ── FaceService class ─────────────────────────────────────────────────────────
+# ── Registered face files ─────────────────────────────────────────────────────
 
-class FaceService:
-    MODEL     = "ArcFace"
-    DETECTOR  = "mtcnn"
-    THRESHOLD = 0.50       # maximum distance to be considered match
-
-    # ── File helpers ──────────────────────────────────────────────────────────
-
-    @staticmethod
-    def reference_path(file_name: str) -> Path:
-        # Only names the backend generates; never a path from the request.
-        if not FACE_FILE_NAME.fullmatch(file_name):
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid reference_file")
-        return FACES_DIR / file_name
-
-    # ── Core verify ───────────────────────────────────────────────────────────
-
-    @classmethod
-    def verify(cls, probe: np.ndarray, reference_file: str) -> VerifyResponse:
-        ref = cls.reference_path(reference_file)
-        if not ref.exists():
-            raise FileNotFoundError("Registered face file is missing")
-
-        # The probe already passed require_good_face (one real face, big enough).
-        result = DeepFace.verify(
-            img1_path        = probe,
-            img2_path        = str(ref),
-            model_name       = cls.MODEL,
-            detector_backend = cls.DETECTOR,
-            enforce_detection= False,
-            align            = True,
-        )
-        return VerifyResponse(
-            verified  = result["verified"] and result["distance"] < cls.THRESHOLD,
-            distance  = round(result["distance"], 2),
-            threshold = cls.THRESHOLD,
-        )
+def reference_path(file_name: str) -> Path:
+    # Only names the backend generates; never a path from the request.
+    if not FACE_FILE_NAME.fullmatch(file_name):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid reference_file")
+    return FACES_DIR / file_name
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -218,57 +155,14 @@ def health():
             "indexed_faces": len(FACE_INDEX)}
 
 
-@app.post("/face/check", response_model=FaceCheckResponse)
-def face_check(req: FaceCheckRequest):
-    """
-    Checks a face image against the registration rules. Always 200; `ok` and
-    `reason` say whether it passed. Called by Express before saving a registration.
-    """
-    return check_face(decode_face_image(req.image_b64))
-
-
-@app.post("/face/verify", response_model=VerifyResponse)
-def verify_face(req: VerifyRequest):
-    """
-    Get base64 + user_id, return verification results.
-    Called from Express when student does attendance check. The probe must pass
-    the same face rules as registration, otherwise 422 {reason, message}.
-    """
-    probe = decode_face_image(req.image_b64)
-    require_good_face(probe)
-    try:
-        return FaceService.verify(probe=probe, reference_file=req.reference_file)
-
-    except HTTPException:
-        raise
-    except FileNotFoundError as e:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, str(e))
-    except Exception as e:
-        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, f"Server error: {e}")
-
-
 # ── Face index (kiosk identification) ────────────────────────────────────────
-
-def embed(image) -> np.ndarray:
-    """ArcFace embedding of the (single) face in an image array or file path."""
-    reps = DeepFace.represent(
-        img_path=image if isinstance(image, np.ndarray) else str(image),
-        model_name=FaceService.MODEL,
-        detector_backend=FaceService.DETECTOR,
-        enforce_detection=False,
-        align=True,
-    )
-    if not reps:
-        raise ValueError("no face embedding")
-    return np.asarray(reps[0]["embedding"], dtype=np.float32)
-
 
 def build_face_index() -> None:
     """Embeds every registered face once at startup."""
     names = sorted(p.name for p in FACES_DIR.iterdir() if FACE_FILE_NAME.fullmatch(p.name))
     for name in names:
         try:
-            FACE_INDEX.put(name, embed(FACES_DIR / name))
+            FACE_INDEX.put(name, pipeline.embed_largest_face(pipeline.read_image(FACES_DIR / name)))
         except Exception as error:  # one bad file must not stop the service
             log.warning("[face] could not index %s: %s", name, error)
     log.info("[face] index ready: %d of %d registered face(s)", len(FACE_INDEX), len(names))
@@ -278,8 +172,10 @@ class IndexRequest(BaseModel):
     reference_file: str
 
 
-class IdentifyRequest(BaseModel):
-    image_b64: str
+class LivenessRequest(BaseModel):
+    poses:    list[str]       # e.g. ["left", "straight", "right"], chosen by Express
+    frames:   list[str]       # base64 JPEG/PNG, one per pose, in the same order
+    identify: bool = False    # also find who it is (kiosk); registration does not
 
 
 class IdentifyResponse(BaseModel):
@@ -294,33 +190,73 @@ class IdentifyResponse(BaseModel):
 @app.post("/face/index/add")
 def index_add(req: IndexRequest):
     """Called by Express right after a face is registered."""
-    path = FaceService.reference_path(req.reference_file)
+    path = reference_path(req.reference_file)
     if not path.exists():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Registered face file is missing")
-    FACE_INDEX.put(req.reference_file, embed(path))
+    FACE_INDEX.put(req.reference_file, pipeline.embed_largest_face(pipeline.read_image(path)))
     return {"indexed": len(FACE_INDEX)}
 
 
 @app.post("/face/index/remove")
 def index_remove(req: IndexRequest):
     """Called by Express when a face is cleared or its account deleted."""
-    FaceService.reference_path(req.reference_file)  # validates the name
+    reference_path(req.reference_file)  # validates the name
     return {"removed": FACE_INDEX.remove(req.reference_file), "indexed": len(FACE_INDEX)}
 
 
-@app.post("/face/identify", response_model=IdentifyResponse)
-def identify(req: IdentifyRequest):
+class LivenessResponse(BaseModel):
+    ok:         bool
+    main_index: int                          # the "straight" frame (stored at registration)
+    yaws:       list[Optional[float]]
+    identify:   Optional[IdentifyResponse]
+
+
+@app.post("/face/liveness", response_model=LivenessResponse)
+def face_liveness(req: LivenessRequest):
     """
-    Who is this? The probe must pass the face rules first (422 {reason, message},
-    including reason 'spoof'); then the nearest registered face is returned only
-    if it is close enough and clearly better than the runner-up.
+    One challenge: every frame must pass the face rules (one real face, big enough),
+    show the pose asked for, and be the same person. Then, for the kiosk, who is it.
+    Any failure is 422 {reason, message, step}.
     """
-    probe = decode_face_image(req.image_b64)
-    require_good_face(probe)
-    result = FACE_INDEX.identify(embed(probe), FACE_IDENTIFY_THRESHOLD, FACE_IDENTIFY_MARGIN)
-    log.info("[face] identify match=%s d=%s second=%s reason=%s",
-             result["match"], result["distance"], result["second_distance"], result["reason"])
-    return result
+    try:
+        liveness.validate_poses(req.poses)
+    except ValueError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error))
+    if len(req.frames) != len(req.poses):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "one frame per pose is required")
+
+    images = [decode_face_image(frame) for frame in req.frames]
+    checks, faces, yaws = [], [], []
+    for image in images:
+        check, found = check_frame(image)
+        checks.append(check)
+        faces.append(found[0] if check["ok"] else None)
+        yaws.append(liveness.yaw_ratio(found[0]["facial_area"], flip=FACE_YAW_FLIP) if check["ok"] else None)
+        if not check["ok"]:
+            break  # later frames are not needed
+    log.info("[face] liveness poses=%s yaws=%s checks=%s", req.poses,
+             [None if y is None else round(y, 3) for y in yaws],
+             [(c["reason"], c["face_size"], c["is_real"], c["antispoof_score"]) for c in checks])
+
+    steps = liveness.check_steps(req.poses, checks, yaws,
+                                 straight_max=FACE_YAW_STRAIGHT_MAX, turn_min=FACE_YAW_TURN_MIN)
+    if not steps["ok"]:
+        reject(steps["reason"], steps["message"], steps["step"])
+
+    embeddings = [pipeline.embed_face(image, face["facial_area"]) for image, face in zip(images, faces)]
+    main = req.poses.index("straight")
+    distances = [pipeline.cosine_distance(embeddings[main], e) for e in embeddings]
+    log.info("[face] liveness same-person distances=%s", [round(d, 3) for d in distances])
+    same = liveness.check_same_person(distances, max_distance=FACE_SAME_PERSON_MAX)
+    if not same["ok"]:
+        reject(same["reason"], same["message"], same["step"])
+
+    identified = None
+    if req.identify:
+        identified = FACE_INDEX.identify(embeddings[main], FACE_IDENTIFY_THRESHOLD, FACE_IDENTIFY_MARGIN)
+        log.info("[face] identify match=%s d=%s second=%s reason=%s", identified["match"],
+                 identified["distance"], identified["second_distance"], identified["reason"])
+    return {"ok": True, "main_index": main, "yaws": yaws, "identify": identified}
 
 
 app.include_router(scan_router)
