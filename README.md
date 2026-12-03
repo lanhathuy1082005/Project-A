@@ -18,7 +18,11 @@ Clone: `git clone https://github.com/phu1009/SWE3003_G16` · progress notes: `do
 3. **Python** — in the venv: `pip install deepface==0.0.99 rfdetr==1.12.1 fastapi uvicorn
    python-dotenv pillow numpy torch tensorflow tf-keras`. Model weights go in
    `backend/services/face/scan_weights/` (`kit_weights.pt`, `single_items_weights.pt`;
-   not in git). The anti-spoofing weights download on the first start.
+   not in git). The anti-spoofing weights download on the first start. Second anti-spoofing
+   model (MIT licence, 12.3 MB), also not in git: download
+   `https://storage.openvinotoolkit.org/repositories/open_model_zoo/public/2022.1/anti-spoof-mn3/anti-spoof-mn3.onnx`
+   to `backend/services/face/face_weights/anti-spoof-mn3.onnx` (without it only MiniFASNet runs,
+   and the service logs a warning).
 4. **Web** — `cd frontend`, `npm install`, copy `.env.example` to `.env` (leave
    `VITE_API_URL` empty).
 5. **App** — `cd my-app`, `npm install`, copy `.env.example` to `.env`.

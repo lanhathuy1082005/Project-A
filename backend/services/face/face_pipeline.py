@@ -9,23 +9,36 @@ scaled back; anti-spoofing and embeddings use the full frame.
 """
 import math
 import os
-from typing import Any
+from typing import Any, Optional
 
 import cv2
 import numpy as np
+
+try:
+    from .face_checks import combine_spoof
+except ImportError:
+    from face_checks import combine_spoof
 
 DETECTOR = os.getenv("FACE_DETECTOR", "mtcnn").lower()
 DETECT_MAX_SIDE = int(os.getenv("FACE_DETECT_MAX_SIDE", "640"))
 DETECT_THRESHOLD = 0.9
 MODEL = "ArcFace"
+# Second anti-spoofing model (OpenVINO Open Model Zoo anti-spoof-mn3, MIT licence):
+# MobileNetV3 on CelebA-Spoof, 128x128 RGB face crop -> [p_real, p_spoof].
+MN3_PATH = os.getenv("FACE_SPOOF_MN3_PATH") or os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "face_weights", "anti-spoof-mn3.onnx")
+MN3_THRESHOLD = float(os.getenv("FACE_SPOOF_MN3_THRESHOLD", "0.4"))  # the model author's demo default
+MN3_MEAN = np.array([151.2405, 119.5950, 107.8395], dtype=np.float32)
+MN3_SCALE = np.array([63.0105, 56.4570, 55.0035], dtype=np.float32)
 
 _detector = None
 _fasnet = None
+_mn3 = None
 
 
 def load_models(anti_spoofing: bool) -> None:
     """At startup, so the first request does not stall."""
-    global _detector, _fasnet
+    global _detector, _fasnet, _mn3
     from deepface import DeepFace
     DeepFace.build_model(MODEL)
     if DETECTOR == "retinaface":
@@ -39,6 +52,21 @@ def load_models(anti_spoofing: bool) -> None:
     if anti_spoofing:
         from deepface.models.spoofing import FasNet
         _fasnet = FasNet.Fasnet()
+        _mn3 = cv2.dnn.readNetFromONNX(MN3_PATH) if os.path.exists(MN3_PATH) else None
+
+
+def second_spoof_model() -> Optional[str]:
+    """Path of the loaded second model, or None when it is missing."""
+    return MN3_PATH if _mn3 is not None else None
+
+
+def mn3_spoof_probability(image: np.ndarray, area: dict[str, Any]) -> float:
+    x, y, w, h = area["x"], area["y"], area["w"], area["h"]
+    crop = image[max(0, y):y + h, max(0, x):x + w]
+    rgb = cv2.cvtColor(cv2.resize(crop, (128, 128)), cv2.COLOR_BGR2RGB).astype(np.float32)
+    blob = ((rgb - MN3_MEAN) / MN3_SCALE).transpose(2, 0, 1)[None]
+    _mn3.setInput(blob)
+    return float(_mn3.forward().reshape(-1)[1])
 
 
 def _raw_detections(small: np.ndarray) -> list[tuple[list[float], dict, float]]:
@@ -84,12 +112,15 @@ def detect(image: np.ndarray) -> list[dict[str, Any]]:
 
 
 def add_spoof_verdicts(image: np.ndarray, faces: list[dict[str, Any]]) -> None:
-    """Sets is_real / antispoof_score on each face (MiniFASNet)."""
+    """Sets is_real / antispoof_score (MiniFASNet) and mn3_spoof on each face;
+    is_real needs both models to agree the face is real."""
     for face in faces:
         area = face["facial_area"]
         is_real, score = _fasnet.analyze(image, (area["x"], area["y"], area["w"], area["h"]))
-        face["is_real"] = bool(is_real)
+        mn3 = round(mn3_spoof_probability(image, area), 4) if _mn3 is not None else None
+        face["is_real"] = combine_spoof(bool(is_real), mn3, MN3_THRESHOLD)
         face["antispoof_score"] = round(float(score), 4)
+        face["mn3_spoof"] = mn3
 
 
 def aligned_crop(image: np.ndarray, area: dict[str, Any]) -> np.ndarray:

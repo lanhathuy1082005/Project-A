@@ -79,7 +79,12 @@ async def lifespan(app: FastAPI):
             "FACE_ANTI_SPOOFING=false in backend/.env if only anti-spoofing fails."
         ) from error
     if FACE_ANTI_SPOOFING:
-        log.info("Face anti-spoofing enabled")
+        second = pipeline.second_spoof_model()
+        log.info("Face anti-spoofing enabled: MiniFASNet + %s",
+                 f"anti-spoof-mn3 ({second})" if second else "no second model")
+        if not second:
+            log.warning("Second anti-spoofing model not found at %s; see README (Python step)",
+                        pipeline.MN3_PATH)
     else:
         log.warning("Face anti-spoofing is OFF (FACE_ANTI_SPOOFING=false)")
     # Fails startup on a missing checkpoint or a class map that does not match it.
@@ -152,6 +157,7 @@ def reference_path(file_name: str) -> Path:
 @app.get("/health")
 def health():
     return {"status": "ok", "faces_dir": str(FACES_DIR), "anti_spoofing": FACE_ANTI_SPOOFING,
+            "second_spoof_model": pipeline.second_spoof_model() is not None,
             "indexed_faces": len(FACE_INDEX)}
 
 
@@ -236,7 +242,8 @@ def face_liveness(req: LivenessRequest):
             break  # later frames are not needed
     log.info("[face] liveness poses=%s yaws=%s checks=%s", req.poses,
              [None if y is None else round(y, 3) for y in yaws],
-             [(c["reason"], c["face_size"], c["is_real"], c["antispoof_score"]) for c in checks])
+             [(c["reason"], c["face_size"], c["is_real"], c["antispoof_score"], c["mn3_spoof"])
+              for c in checks])
 
     steps = liveness.check_steps(req.poses, checks, yaws,
                                  straight_max=FACE_YAW_STRAIGHT_MAX, turn_min=FACE_YAW_TURN_MIN)

@@ -6,6 +6,14 @@ least FACE_MIN_SIZE_PX wide and tall, and (when anti-spoofing is on) judged real
 """
 from typing import Any, Optional
 
+
+def combine_spoof(fasnet_real: bool, mn3_spoof: Optional[float], mn3_threshold: float) -> bool:
+    """Real only if MiniFASNet says real AND (when loaded) anti-spoof-mn3's spoof
+    probability is at most the threshold. The two models make different mistakes."""
+    if not fasnet_real:
+        return False
+    return mn3_spoof is None or mn3_spoof <= mn3_threshold
+
 MESSAGES = {
     "no_face": "No face found. Look straight at the camera in good light.",
     "multiple_faces": "More than one face is in view. Only one person at a time, please.",
@@ -32,6 +40,7 @@ def evaluate_faces(
         "face_size": None,
         "is_real": None,
         "antispoof_score": None,
+        "mn3_spoof": None,
     }
 
     def fail(reason: str) -> dict[str, Any]:
@@ -55,6 +64,7 @@ def evaluate_faces(
         result["is_real"] = is_real
         score = face.get("antispoof_score")
         result["antispoof_score"] = None if score is None else float(score)
+        result["mn3_spoof"] = face.get("mn3_spoof")
         # A missing verdict counts as a failure: never pass an unchecked image.
         if is_real is not True:
             return fail("spoof")

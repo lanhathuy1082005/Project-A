@@ -1,7 +1,7 @@
 """Run: C:\\venvs\\.venv\\Scripts\\python.exe -m unittest test_face_checks (from this folder)."""
 import unittest
 
-from face_checks import evaluate_faces
+from face_checks import combine_spoof, evaluate_faces
 
 RULES = dict(min_size_px=112, min_confidence=0.9, anti_spoofing=True)
 
@@ -40,6 +40,14 @@ class EvaluateFacesTest(unittest.TestCase):
     def test_anti_spoofing_off_ignores_verdict(self):
         rules = {**RULES, "anti_spoofing": False}
         self.assertTrue(evaluate_faces([face(is_real=False)], **rules)["ok"])
+
+    def test_both_spoof_models_must_say_real(self):
+        self.assertTrue(combine_spoof(True, 0.1, 0.4))
+        self.assertTrue(combine_spoof(True, 0.4, 0.4), "at the threshold still real")
+        self.assertFalse(combine_spoof(True, 0.41, 0.4), "second model says spoof")
+        self.assertFalse(combine_spoof(False, 0.0, 0.4), "MiniFASNet says spoof")
+        self.assertTrue(combine_spoof(True, None, 0.4), "second model not installed")
+        self.assertFalse(combine_spoof(False, None, 0.4))
 
     def test_messages_are_user_facing(self):
         result = evaluate_faces([], **RULES)
