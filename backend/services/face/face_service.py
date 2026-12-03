@@ -64,6 +64,10 @@ FACE_YAW_STRAIGHT_MAX = float(os.getenv("FACE_YAW_STRAIGHT_MAX", "0.10"))
 FACE_YAW_TURN_MIN = float(os.getenv("FACE_YAW_TURN_MIN", "0.20"))
 FACE_YAW_FLIP = os.getenv("FACE_YAW_FLIP", "false").lower() == "true"
 FACE_SAME_PERSON_MAX = float(os.getenv("FACE_SAME_PERSON_MAX", "0.55"))
+# Calibration only: a folder to save every liveness frame (JPEG) and its results
+# (one JSON line per check), e.g. storage/face_debug. Contains faces: leave it empty in
+# normal use and delete the folder after calibrating.
+FACE_DEBUG_SAVE_DIR = (BACKEND_DIR / os.environ["FACE_DEBUG_SAVE_DIR"]).resolve()     if os.getenv("FACE_DEBUG_SAVE_DIR") else None   # relative paths are from backend/
 
 
 # ── App ───────────────────────────────────────────────────────────────────────
@@ -141,6 +145,27 @@ def check_frame(image: np.ndarray) -> tuple[dict[str, Any], list[dict[str, Any]]
 def reject(reason: str, message: str, step: Optional[int] = None):
     raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
                         {"reason": reason, "message": message, "step": step})
+
+
+def save_debug(poses, images, faces, checks, yaws) -> None:
+    if not FACE_DEBUG_SAVE_DIR:
+        return
+    try:
+        import cv2, json, time
+        folder = Path(FACE_DEBUG_SAVE_DIR)
+        folder.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        names = []
+        for i, image in enumerate(images[:len(checks)]):
+            name = f"{stamp}_{i}_{poses[i]}.jpg"
+            cv2.imwrite(str(folder / name), image)
+            names.append(name)
+        with open(folder / "checks.jsonl", "a", encoding="utf8") as out:
+            out.write(json.dumps({"time": stamp, "poses": poses, "files": names, "yaws": yaws,
+                                  "areas": [f and f["facial_area"] for f in faces],
+                                  "checks": checks}, default=str) + "\n")
+    except Exception as error:  # debugging must never break a check
+        log.warning("[face] debug save failed: %s", error)
 
 
 # ── Registered face files ─────────────────────────────────────────────────────
@@ -240,10 +265,12 @@ def face_liveness(req: LivenessRequest):
         yaws.append(liveness.yaw_ratio(found[0]["facial_area"], flip=FACE_YAW_FLIP) if check["ok"] else None)
         if not check["ok"]:
             break  # later frames are not needed
+    # Per frame: (reason, face px, MiniFASNet real?, its confidence, mn3 spoof probability)
     log.info("[face] liveness poses=%s yaws=%s checks=%s", req.poses,
              [None if y is None else round(y, 3) for y in yaws],
-             [(c["reason"], c["face_size"], c["is_real"], c["antispoof_score"], c["mn3_spoof"])
+             [(c["reason"], c["face_size"], c["fasnet_real"], c["antispoof_score"], c["mn3_spoof"])
               for c in checks])
+    save_debug(req.poses, images, faces, checks, yaws)
 
     steps = liveness.check_steps(req.poses, checks, yaws,
                                  straight_max=FACE_YAW_STRAIGHT_MAX, turn_min=FACE_YAW_TURN_MIN)

@@ -41,6 +41,7 @@ def evaluate_faces(
         "is_real": None,
         "antispoof_score": None,
         "mn3_spoof": None,
+        "fasnet_real": None,
     }
 
     def fail(reason: str) -> dict[str, Any]:
@@ -65,6 +66,7 @@ def evaluate_faces(
         score = face.get("antispoof_score")
         result["antispoof_score"] = None if score is None else float(score)
         result["mn3_spoof"] = face.get("mn3_spoof")
+        result["fasnet_real"] = face.get("fasnet_real")
         # A missing verdict counts as a failure: never pass an unchecked image.
         if is_real is not True:
             return fail("spoof")

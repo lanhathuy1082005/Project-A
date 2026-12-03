@@ -118,6 +118,7 @@ def add_spoof_verdicts(image: np.ndarray, faces: list[dict[str, Any]]) -> None:
         area = face["facial_area"]
         is_real, score = _fasnet.analyze(image, (area["x"], area["y"], area["w"], area["h"]))
         mn3 = round(mn3_spoof_probability(image, area), 4) if _mn3 is not None else None
+        face["fasnet_real"] = bool(is_real)
         face["is_real"] = combine_spoof(bool(is_real), mn3, MN3_THRESHOLD)
         face["antispoof_score"] = round(float(score), 4)
         face["mn3_spoof"] = mn3
