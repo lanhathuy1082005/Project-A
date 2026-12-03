@@ -173,7 +173,8 @@ describe('liveness challenge', () => {
   test('the server picks a random order of straight, left and right', async () => {
     const orders = new Set();
     for (let i = 0; i < 30; i += 1) {
-      const { poses, expires_in: seconds } = await newChallenge();
+      const { poses, expires_in: seconds, yaw_flip: flip } = await newChallenge();
+      assert.equal(flip, false);
       assert.deepEqual([...poses].sort(), ['left', 'right', 'straight']);
       assert.equal(seconds, 60);
       orders.add(poses.join());

@@ -7,14 +7,19 @@ const PROMPTS = {
   right: { arrow: '→', text: 'Turn your head to your right' },
 }
 
-// The current liveness prompt, drawn over the camera view.
+const COLOURS = { turn: '#f8fafc', hold: '#fde68a', done: '#86efac' }
+
+// The current liveness prompt, drawn over the camera view: the arrow turns yellow
+// while the pose is held and green with a tick once the picture is taken.
 export default function ChallengePrompt({ prompt }) {
   if (!prompt) return null
   const { arrow, text } = PROMPTS[prompt.pose] ?? PROMPTS.straight
+  const colour = COLOURS[prompt.state] ?? COLOURS.turn
   return (
-    <div style={s.prompt} aria-live="assertive">
-      <div style={s.promptArrow}>{arrow}</div>
-      <div style={s.promptText}>{text}</div>
+    <div style={s.prompt}>
+      <div style={{ ...s.promptArrow, color: colour }}>{prompt.state === 'done' ? '✓' : arrow}</div>
+      <div style={s.promptText} aria-live="polite">{text}</div>
+      {prompt.hint ? <div style={{ ...s.promptStep, color: colour }}>{prompt.hint}</div> : null}
       {prompt.total > 1 ? <div style={s.promptStep}>Step {prompt.step} of {prompt.total}</div> : null}
     </div>
   )

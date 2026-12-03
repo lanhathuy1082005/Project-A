@@ -20,8 +20,8 @@ function Registration() {
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   const [prompt, setPrompt] = useState(null)
-  const { videoRef, status, error: cameraError, capture } = useFaceCamera({
-    active: step === 'scan' || step === 'challenge',
+  const { videoRef, status, error: cameraError, capture, readPose } = useFaceCamera({
+    active: step === 'scan' || step === 'challenge', fast: step === 'challenge',
   })
   const readySince = useRef(null)
   const cancelled = useRef(false)
@@ -52,7 +52,7 @@ function Registration() {
       setError(null)
       try {
         const { challengeId, frames } = await runFaceChallenge({
-          capture, onPrompt: setPrompt, isCancelled: () => cancelled.current,
+          capture, readPose, onPrompt: setPrompt, isCancelled: () => cancelled.current,
         })
         setStep('saving')
         const { token } = await uploadFaceCapture(challengeId, frames)
@@ -68,7 +68,7 @@ function Registration() {
       }
     }, Math.max(0, HOLD_MS - (Date.now() - readySince.current)))
     return () => clearTimeout(timer)
-  }, [step, status, capture, person])
+  }, [step, status, capture, readPose, person])
 
   useEffect(() => {
     if (step !== 'done') return undefined

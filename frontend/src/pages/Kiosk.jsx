@@ -18,8 +18,10 @@ const ERROR_BACKOFF_MS = 5000
 
 function AttendanceKiosk() {
   useWakeLock(true)
-  const { videoRef, status, error: cameraError, capture } = useFaceCamera({ active: true })
   const [phase, setPhase] = useState('watching') // watching | challenge | sending | showing | cooldown
+  const { videoRef, status, error: cameraError, capture, readPose } = useFaceCamera({
+    active: true, fast: phase === 'challenge',
+  })
   const [result, setResult] = useState(null)
   const [prompt, setPrompt] = useState(null)
   const mounted = useRef(true)
@@ -37,7 +39,7 @@ function AttendanceKiosk() {
       setPhase('challenge')
       try {
         const { challengeId, frames } = await runFaceChallenge({
-          capture, onPrompt: setPrompt, isCancelled: () => !mounted.current,
+          capture, readPose, onPrompt: setPrompt, isCancelled: () => !mounted.current,
         })
         setPhase('sending')
         const { data } = await identifyFace(challengeId, frames)
@@ -49,7 +51,7 @@ function AttendanceKiosk() {
       setPhase('showing')
     }, wait)
     return () => clearTimeout(timer)
-  }, [phase, status, capture])
+  }, [phase, status, capture, readPose])
 
   // How long a result stays: the QR until it expires, messages briefly, errors back off.
   useEffect(() => {

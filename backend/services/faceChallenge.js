@@ -35,7 +35,10 @@ export const createChallenge = () => {
   const poses = livenessEnabled() ? shuffled(['straight', 'left', 'right']) : ['straight'];
   const id = crypto.randomUUID();
   challenges.set(id, { poses, expiresAt: Date.now() + CHALLENGE_SECONDS * 1000 });
-  return { challenge_id: id, poses, expires_in: CHALLENGE_SECONDS };
+  // yaw_flip mirrors the face service's FACE_YAW_FLIP (same backend/.env), so the
+  // tablet's live pose guide agrees with the server about left and right.
+  const yawFlip = (process.env.FACE_YAW_FLIP ?? 'false').toLowerCase() === 'true';
+  return { challenge_id: id, poses, expires_in: CHALLENGE_SECONDS, yaw_flip: yawFlip };
 };
 
 // Removes the challenge (single use) and returns its poses.
