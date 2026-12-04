@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useIsFocused } from 'expo-router';
-import QrCode from 'react-qr-code';
-import { ApiError, getErrorMessage } from '@/api/client';
+import { getErrorMessage } from '@/api/client';
 import {
-  createCheckInPass, getCurrentCheckIn, type CheckInPass, type CurrentCheckIn,
+  getCurrentCheckIn, isKioskCode, scanKioskCode, type CurrentCheckIn,
 } from '@/api/attendance.api';
 import { AppButton } from '@/components/ui/AppButton';
 import { PageTop } from '@/components/brand/PageTop';
 import { InlineNotice } from '@/components/ui/InlineNotice';
+import { useCameraOwnership } from '@/components/cameraOwner';
 import { screenStyles as s } from '@/features/shared/screen.styles';
 import { Brand, Radius } from '@/constants/brand';
 import { labWebUrl } from '@/utils/labWeb';
@@ -22,13 +23,13 @@ const STEPS = [
     path: '/face/register',
   },
   {
-    title: 'Show your code to the kiosk',
-    text: 'Tap Show my code below and hold the phone up to the kiosk camera at the lab door. Check-in opens 10 minutes before your class.',
+    title: 'Scan the kiosk code',
+    text: 'Tap Scan kiosk code below and point the camera at the QR on the kiosk screen at the lab door. Check-in opens 10 minutes before your class.',
     path: '/kiosk',
   },
   {
     title: 'Face check at the kiosk',
-    text: 'Take off glasses and follow the arrows. The kiosk checks it is you and records your attendance.',
+    text: 'Take off glasses, look at the kiosk camera and follow the arrows. It checks it is you and records your attendance.',
     path: null,
   },
 ] as const;
@@ -36,55 +37,94 @@ const STEPS = [
 const timeOf = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
-// Class check-in: shows a personal code for the attendance kiosk to read; the kiosk
-// then checks the face against this account and records attendance. While the code
-// is shown, the screen polls until the kiosk has checked the person in.
-export default function CheckInScreen() {
-  const isFocused = useIsFocused();
-  const [current, setCurrent] = useState<CurrentCheckIn | null>(null);
-  const [pass, setPass] = useState<CheckInPass | null>(null);
-  const [secondsLeft, setSecondsLeft] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+type Phase = 'idle' | 'scanning' | 'sending' | 'at_kiosk';
 
-  const refresh = useCallback(() => {
-    getCurrentCheckIn()
-      .then((value) => {
-        setCurrent(value);
-        if (value.checked_in) setPass(null);
-      })
-      .catch((e) => setMessage(getErrorMessage(e, 'Could not load your check-in.')));
+// Class check-in: scan the QR on the attendance kiosk's screen. That tells the
+// kiosk who is standing at it; the kiosk then checks the face against this account
+// and records attendance. While that runs, this screen polls until it is done.
+// The camera exists only while scanning, with this screen focused and the app in front.
+export default function CheckInScreen() {
+  const [permission, requestPermission] = useCameraPermissions();
+  const isFocused = useIsFocused();
+  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
+  const [current, setCurrent] = useState<CurrentCheckIn | null>(null);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [notice, setNotice] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
+  const handling = useRef(false);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
+    return () => sub.remove();
   }, []);
 
+  const refresh = useCallback(() =>
+    getCurrentCheckIn()
+      .then((value) => { setCurrent(value); return value; })
+      .catch((e) => { setNotice({ text: getErrorMessage(e, 'Could not load your check-in.'), tone: 'error' }); return null; }),
+  []);
+
   useEffect(() => {
-    if (isFocused) refresh();
+    if (isFocused) void refresh();
   }, [isFocused, refresh]);
 
-  // While a code is on screen: count down, and poll for the kiosk's check-in.
+  // After a scan: wait for the kiosk's face check to finish.
   useEffect(() => {
-    if (!pass || !isFocused) return undefined;
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((new Date(pass.expires_at).getTime() - Date.now()) / 1000));
-      setSecondsLeft(left);
-      if (left <= 0) setPass(null);
-    };
-    tick();
-    const clock = setInterval(tick, 500);
-    const poll = setInterval(refresh, POLL_MS);
-    return () => { clearInterval(clock); clearInterval(poll); };
-  }, [pass, isFocused, refresh]);
+    if (phase !== 'at_kiosk' || !isFocused) return undefined;
+    const poll = setInterval(() => {
+      void refresh().then((value) => {
+        if (!value) return;
+        if (value.checked_in) { setPhase('idle'); setNotice(null); }
+        else if (!value.at_kiosk) {
+          setPhase('idle');
+          setNotice({ text: 'Not checked in at the kiosk. Scan the kiosk code to try again.', tone: 'error' });
+        }
+      });
+    }, POLL_MS);
+    return () => clearInterval(poll);
+  }, [phase, isFocused, refresh]);
 
-  const showCode = () => {
-    setLoading(true);
-    setMessage(null);
-    createCheckInPass()
-      .then(setPass)
-      .catch((e) => {
-        setMessage(getErrorMessage(e, 'Could not make a check-in code.'));
-        if (e instanceof ApiError && e.code === 'already') refresh();
-      })
-      .finally(() => setLoading(false));
+  const wantsCamera = permission?.granted === true && isFocused && appActive && phase === 'scanning';
+  const cameraVisible = useCameraOwnership(wantsCamera);
+
+  const startScanning = async () => {
+    setNotice(null);
+    if (!permission?.granted) {
+      const answer = await requestPermission();
+      if (!answer.granted) {
+        setNotice({ text: 'The camera is needed to scan the kiosk code.', tone: 'error' });
+        return;
+      }
+    }
+    setPhase('scanning');
   };
+
+  const onScanned = useCallback(async ({ data }: BarcodeScanningResult) => {
+    if (handling.current) return;
+    if (!isKioskCode(data)) {
+      setNotice({ text: 'That is not the kiosk code. Scan the QR on the kiosk screen.', tone: 'info' });
+      return;
+    }
+    handling.current = true;
+    setPhase('sending');
+    setNotice(null);
+    try {
+      const result = await scanKioskCode(data);
+      if (result.status === 'already') {
+        setPhase('idle');
+        void refresh();
+      } else {
+        setPhase('at_kiosk');
+        setNotice({ text: result.message, tone: 'info' });
+      }
+    } catch (e) {
+      setPhase('idle');
+      setNotice({ text: getErrorMessage(e, 'Could not start your check-in.'), tone: 'error' });
+    } finally {
+      handling.current = false;
+    }
+  }, [refresh]);
+
+  const canScan = Boolean(current?.open && !current.checked_in);
 
   return (
     <View style={s.screen}>
@@ -102,25 +142,34 @@ export default function CheckInScreen() {
           <InlineNotice message="No class check-in is open for you right now." tone="info" />
         ) : null}
 
-        {pass ? (
-          <View style={styles.codeCard}>
-            <Text style={styles.codeTitle}>{pass.course_name} · {pass.start_time}</Text>
-            <View style={styles.qrBox}>
-              <QrCode value={pass.qr} size={220} />
-            </View>
-            <Text style={styles.codeText}>Hold this up to the kiosk camera. Expires in {secondsLeft} s.</Text>
+        {cameraVisible ? (
+          <View style={styles.frame}>
+            <CameraView
+              style={styles.camera}
+              active={cameraVisible}
+              facing={Platform.OS === 'web' ? 'front' : 'back'}
+              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+              onBarcodeScanned={phase === 'scanning' ? (r) => void onScanned(r) : undefined}
+            />
           </View>
         ) : null}
 
-        {current?.open && !current.checked_in ? (
-          <AppButton
-            label={pass ? 'Make a new code' : 'Show my code'}
-            onPress={showCode}
-            disabled={loading}
-          />
+        {phase === 'at_kiosk' ? (
+          <View style={styles.waitCard}>
+            <ActivityIndicator color="#ffffff" accessibilityLabel="Waiting for the kiosk" />
+            <Text style={styles.waitTitle}>{current?.course_name ?? 'Class'} · at the kiosk</Text>
+            <Text style={styles.waitText}>Look at the kiosk camera, take off glasses and follow the arrows.</Text>
+          </View>
         ) : null}
-        {loading ? <ActivityIndicator accessibilityLabel="Making a check-in code" /> : null}
-        {message ? <InlineNotice message={message} tone="error" /> : null}
+
+        {canScan && phase === 'idle' ? (
+          <AppButton label="Scan kiosk code" onPress={() => void startScanning()} />
+        ) : null}
+        {phase === 'scanning' ? (
+          <AppButton label="Close camera" onPress={() => setPhase('idle')} variant="secondary" />
+        ) : null}
+        {phase === 'sending' ? <ActivityIndicator accessibilityLabel="Starting check-in" /> : null}
+        {notice && phase !== 'at_kiosk' ? <InlineNotice message={notice.text} tone={notice.tone} /> : null}
 
         <View style={styles.steps}>
           {STEPS.map((step, i) => {
@@ -143,16 +192,17 @@ export default function CheckInScreen() {
 }
 
 const styles = StyleSheet.create({
-  codeCard: {
+  frame: { overflow: 'hidden', borderRadius: Radius.lg, backgroundColor: '#111' },
+  camera: { width: '100%', height: 300 },
+  waitCard: {
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
     padding: 16,
     borderRadius: Radius.lg,
     backgroundColor: Brand.black,
   },
-  codeTitle: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
-  qrBox: { padding: 14, borderRadius: Radius.md, backgroundColor: '#ffffff' },
-  codeText: { color: '#B9B9C2', fontSize: 13, textAlign: 'center' },
+  waitTitle: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
+  waitText: { color: '#B9B9C2', fontSize: 13, textAlign: 'center' },
   steps: {
     gap: 12,
     padding: 14,
