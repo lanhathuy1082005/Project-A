@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Scanner } from '@yudiel/react-qr-scanner'
+import QRCode from 'react-qr-code'
 import KioskKeyGate from '../kiosk/KioskKeyGate.jsx'
 import ChallengePrompt from '../kiosk/ChallengePrompt.jsx'
 import { runFaceChallenge } from '../kiosk/faceChallenge.js'
-import { claimCheckIn, verifyCheckIn } from '../kiosk/kioskApi.js'
+import { cancelCheckIn, claimCheckIn, pollDisplay, verifyCheckIn } from '../kiosk/kioskApi.js'
 import { FACE_HINTS, useFaceCamera, useWakeLock } from '../kiosk/useFaceCamera.js'
 import { kioskStyles as s } from '../kiosk/kioskStyles.js'
 
 // Attendance kiosk, left open on a tablet. Two steps:
-//   1. Who: the person shows the check-in code from the app (Check in → Show my
-//      code), read by the camera, or types their id.
+//   1. Who: the screen shows a QR code that changes every ~20 s; the person scans
+//      it in the app (Check in → Scan kiosk code), and the kiosk sees that on its
+//      next poll. Without a phone they type their id.
 //   2. Face: a liveness challenge (look straight / turn left / turn right in the
 //      server's order); the server compares the face with that one account and,
 //      on a match, records attendance. Up to 3 tries, then back to step 1.
@@ -17,6 +18,7 @@ import { kioskStyles as s } from '../kiosk/kioskStyles.js'
 const MESSAGE_MS = 4500
 const RETRY_MS = 2500
 const MAX_POSE_RETRIES = 2
+const POLL_MS = 1000
 
 function AttendanceKiosk() {
   useWakeLock(true)
@@ -29,6 +31,8 @@ function AttendanceKiosk() {
   const [result, setResult] = useState(null) // { status, message, attempts_left?, final }
   const [whoError, setWhoError] = useState(null)
   const [prompt, setPrompt] = useState(null)
+  const [screenCode, setScreenCode] = useState(null)
+  const displayId = useRef(null)
   // The face camera stays on between tries, so a retry does not restart it.
   const retrying = phase === 'result' && result && !result.final
   const { videoRef, status, error: cameraError, capture, readPose } = useFaceCamera({
@@ -39,12 +43,44 @@ function AttendanceKiosk() {
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
 
+  // Back to step 1. Drops the claim on the server too (Cancel / Not me, or a
+  // challenge given up), so the next person can scan.
   const startOver = useCallback(() => {
+    if (claim?.claim_id) cancelCheckIn(claim.claim_id).catch(() => {})
     setPhase('who'); setClaim(null); setChallenge(null); setResult(null)
     setPrompt(null); setTypedId(''); setTyping(false)
+  }, [claim])
+
+  const startFace = useCallback((claimed) => {
+    setClaim(claimed)
+    setChallenge(claimed.challenge)
+    poseRetries.current = 0
+    setPhase('face')
   }, [])
 
-  // Step 1: a code from the camera, or a typed id.
+  // Step 1, with a phone: show this screen's code and wait until the app scans it.
+  useEffect(() => {
+    if (phase !== 'who' || typing) return undefined
+    let stopped = false
+    let timer
+    const poll = async () => {
+      try {
+        const { data } = await pollDisplay(displayId.current)
+        if (stopped) return
+        displayId.current = data.display_id
+        setScreenCode(data.code)
+        setWhoError(null)
+        if (data.claim) { startFace(data.claim); return }
+      } catch (e) {
+        if (!stopped) setWhoError(e.message)
+      }
+      if (!stopped) timer = setTimeout(poll, POLL_MS)
+    }
+    void poll()
+    return () => { stopped = true; clearTimeout(timer) }
+  }, [phase, typing, startFace])
+
+  // Step 1, without a phone: a typed id.
   const submitWho = useCallback(async (who) => {
     setPhase('claiming')
     setWhoError(null)
@@ -55,21 +91,12 @@ function AttendanceKiosk() {
         setPhase('result')
         return
       }
-      setClaim(data)
-      setChallenge(data.challenge)
-      poseRetries.current = 0
-      setPhase('face')
+      startFace(data)
     } catch (e) {
       setWhoError(e.message)
       setPhase('who')
     }
-  }, [])
-
-  const onScan = (codes) => {
-    const raw = codes?.[0]?.rawValue?.trim()
-    if (!raw || phase !== 'who') return
-    void submitWho({ qr_text: raw })
-  }
+  }, [startFace])
 
   // Step 2: run the challenge once the camera has started, then verify.
   useEffect(() => {
@@ -132,27 +159,18 @@ function AttendanceKiosk() {
                 {phase === 'claiming' ? 'Checking…' : 'Continue'}
               </button>
               <button type="button" style={s.secondary} onClick={() => { setTyping(false); setWhoError(null) }}>
-                Show my code instead
+                Scan with the app instead
               </button>
             </form>
           ) : (
             <>
               <p style={s.text}>
-                Open <b>Check in</b> in the app, tap <b>Show my code</b> and hold it up to the camera.
+                In the app, open <b>Check in</b>, tap <b>Scan kiosk code</b> and scan this.
               </p>
-              <div style={s.videoWrap}>
-                <Scanner
-                  onScan={onScan}
-                  onError={() => setWhoError('Camera unavailable. Type your id instead.')}
-                  constraints={{ facingMode: 'user' }}
-                  formats={['qr_code']}
-                  paused={phase !== 'who'}
-                  scanDelay={500}
-                  components={{ finder: true }}
-                  styles={{ container: { width: '100%', height: '100%' } }}
-                />
-                <div style={s.hint} aria-live="polite">{phase === 'claiming' ? 'Checking…' : 'Show your check-in code'}</div>
+              <div style={s.qrBox} aria-label="Check-in code for the app">
+                {screenCode ? <QRCode value={screenCode} size={300} /> : <div style={{ width: 300, height: 300 }} />}
               </div>
+              <p style={{ ...s.text, fontSize: 16 }}>The code changes every few seconds, so a photo of it soon stops working.</p>
               <button type="button" style={s.secondary} onClick={() => { setTyping(true); setWhoError(null) }}>
                 No phone? Type my id
               </button>
@@ -180,7 +198,7 @@ function AttendanceKiosk() {
             </div>
             <p style={s.text}>Please take off glasses and follow the arrows.</p>
             {cameraError ? <p style={s.error} role="alert">{cameraError}</p> : null}
-            <button type="button" style={s.secondary} onClick={startOver} disabled={phase !== 'face'}>Cancel</button>
+            <button type="button" style={s.secondary} onClick={startOver} disabled={phase !== 'face'}>Not me / Cancel</button>
           </>
         ) : null}
 
