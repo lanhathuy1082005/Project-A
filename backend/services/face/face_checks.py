@@ -22,7 +22,7 @@ MESSAGES = {
     "no_face": "No face found. Look straight at the camera in good light.",
     "multiple_faces": "More than one face is in view. Only one person at a time, please.",
     "face_too_small": "Your face is too small in the picture. Move closer to the camera.",
-    "spoof": "This looks like a photo or a screen. Please use your real face.",
+    "spoof": "This looks like a photo or a screen. If you wear glasses, take them off and try again.",
 }
 
 

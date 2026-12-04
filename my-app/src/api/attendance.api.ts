@@ -1,17 +1,34 @@
 import { ApiError, client } from './client';
 
-export interface CheckInResult {
+// A personal check-in code to hold up to the attendance kiosk (60 s, single use).
+export interface CheckInPass {
+  qr: string;
+  expires_at: string;
   course_name: string;
-  checked_in_at: string;
+  start_time: string;
 }
 
-// Redeems the kiosk's QR (ATT:<token>) for the logged-in user.
-export async function checkInApi(qrText: string): Promise<CheckInResult> {
-  const response = await client.post('/api/attendance/check-in', { qr_text: qrText });
+// The class whose check-in is open now, and whether this person is checked in.
+export interface CurrentCheckIn {
+  open: boolean;
+  course_name?: string;
+  start_time?: string;
+  checked_in: boolean;
+  checked_in_at?: string | null;
+}
+
+const dataOf = <T,>(response: unknown, what: string): T => {
   if (typeof response !== 'object' || response === null || !('data' in response)) {
-    throw new ApiError('The API returned an invalid check-in response.');
+    throw new ApiError(`The API returned an invalid ${what} response.`);
   }
-  return (response as { data: CheckInResult }).data;
+  return (response as { data: T }).data;
+};
+
+// Fails with code 'no_class', 'already' or 'no_face' when there is nothing to show.
+export async function createCheckInPass(): Promise<CheckInPass> {
+  return dataOf<CheckInPass>(await client.post('/api/attendance/pass', {}), 'check-in code');
 }
 
-export const isAttendanceCode = (text: string) => /^ATT:[A-Za-z0-9_-]{43}$/.test(text.trim());
+export async function getCurrentCheckIn(): Promise<CurrentCheckIn> {
+  return dataOf<CurrentCheckIn>(await client.get('/api/attendance/current'), 'check-in status');
+}

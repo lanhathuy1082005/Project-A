@@ -129,20 +129,17 @@ export const startFakeModel = async () => {
     kit: () => kitResult({ sensor: 6 }),
     single: () => singleResult(),
     faceCheck: () => faceCheckResult(),
-    faceIdentify: () => ({ match: null, distance: 0.9, second_distance: null, threshold: 0.5, margin: 0.08, reason: 'no_match' }),
+    // 1:1 check against body.reference_file (kiosk check-in)
+    faceVerify: () => ({ match: true, distance: 0.2, threshold: 0.5 }),
     faceIndexAdd: () => ({ indexed: 1 }),
     faceIndexRemove: () => ({ removed: true, indexed: 0 }),
-    // /face/liveness: fails like faceCheck (on the first frame), then identifies
-    // with faceIdentify; a test can replace it outright.
+    // /face/liveness: fails like faceCheck (on the first frame), then, when a
+    // reference_file is sent, compares with faceVerify; a test can replace it outright.
     faceLiveness: (body) => {
       const check = state.faceCheck();
       if (!check.ok) return { status: 422, body: { detail: { reason: check.reason, message: check.message, step: 0 } } };
-      let identify = null;
-      if (body.identify) {
-        identify = state.faceIdentify();
-        if (identify && typeof identify.status === 'number' && 'body' in identify) return identify;
-      }
-      return { ok: true, main_index: body.poses.indexOf('straight'), yaws: body.poses.map(() => 0), identify };
+      const verify = body.reference_file ? state.faceVerify(body) : null;
+      return { ok: true, main_index: body.poses.indexOf('straight'), yaws: body.poses.map(() => 0), verify };
     },
     delayMs: 0,
   };

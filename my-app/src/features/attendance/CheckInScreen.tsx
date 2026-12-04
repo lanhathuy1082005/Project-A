@@ -1,82 +1,127 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useIsFocused } from 'expo-router';
-import { getErrorMessage } from '@/api/client';
-import { checkInApi, isAttendanceCode, type CheckInResult } from '@/api/attendance.api';
+import QrCode from 'react-qr-code';
+import { ApiError, getErrorMessage } from '@/api/client';
+import {
+  createCheckInPass, getCurrentCheckIn, type CheckInPass, type CurrentCheckIn,
+} from '@/api/attendance.api';
 import { AppButton } from '@/components/ui/AppButton';
 import { PageTop } from '@/components/brand/PageTop';
 import { InlineNotice } from '@/components/ui/InlineNotice';
-import { useCameraOwnership } from '@/components/cameraOwner';
 import { screenStyles as s } from '@/features/shared/screen.styles';
 import { Brand, Radius } from '@/constants/brand';
 import { labWebUrl } from '@/utils/labWeb';
 
+const POLL_MS = 2000;
+
 const STEPS = [
   {
     title: 'Register your face once',
-    text: 'At the lab computer, open the face registration page, type your ID and look at the webcam.',
+    text: 'At the lab, open the face registration page, type your ID and follow the arrows (glasses off).',
     path: '/face/register',
   },
   {
-    title: 'Look at the attendance kiosk',
-    text: 'The kiosk screen at the lab door recognises your face and shows a QR code for you.',
+    title: 'Show your code to the kiosk',
+    text: 'Tap Show my code below and hold the phone up to the kiosk camera at the lab door. Check-in opens 10 minutes before your class.',
     path: '/kiosk',
   },
   {
-    title: 'Scan that code here',
-    text: 'Point this camera at the kiosk screen within 60 seconds. Check-in opens shortly before your class starts.',
+    title: 'Face check at the kiosk',
+    text: 'Take off glasses and follow the arrows. The kiosk checks it is you and records your attendance.',
     path: null,
   },
 ] as const;
 
-// Class check-in: scan the QR the attendance kiosk shows after recognising your
-// face. Separate from the item scanner; the camera exists only while this screen
-// is focused and the app is in the foreground.
+const timeOf = (iso?: string | null) =>
+  iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+
+// Class check-in: shows a personal code for the attendance kiosk to read; the kiosk
+// then checks the face against this account and records attendance. While the code
+// is shown, the screen polls until the kiosk has checked the person in.
 export default function CheckInScreen() {
-  const [permission, requestPermission] = useCameraPermissions();
   const isFocused = useIsFocused();
-  const [appActive, setAppActive] = useState(AppState.currentState === 'active');
-  const [phase, setPhase] = useState<'scanning' | 'sending' | 'done' | 'failed'>('scanning');
-  const [result, setResult] = useState<CheckInResult | null>(null);
+  const [current, setCurrent] = useState<CurrentCheckIn | null>(null);
+  const [pass, setPass] = useState<CheckInPass | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(0);
+  const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const handling = useRef(false);
+
+  const refresh = useCallback(() => {
+    getCurrentCheckIn()
+      .then((value) => {
+        setCurrent(value);
+        if (value.checked_in) setPass(null);
+      })
+      .catch((e) => setMessage(getErrorMessage(e, 'Could not load your check-in.')));
+  }, []);
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
-    return () => sub.remove();
-  }, []);
+    if (isFocused) refresh();
+  }, [isFocused, refresh]);
 
-  const wantsCamera = permission?.granted === true && isFocused && appActive && phase === 'scanning';
-  const cameraVisible = useCameraOwnership(wantsCamera);
+  // While a code is on screen: count down, and poll for the kiosk's check-in.
+  useEffect(() => {
+    if (!pass || !isFocused) return undefined;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((new Date(pass.expires_at).getTime() - Date.now()) / 1000));
+      setSecondsLeft(left);
+      if (left <= 0) setPass(null);
+    };
+    tick();
+    const clock = setInterval(tick, 500);
+    const poll = setInterval(refresh, POLL_MS);
+    return () => { clearInterval(clock); clearInterval(poll); };
+  }, [pass, isFocused, refresh]);
 
-  const onScanned = useCallback(async ({ data }: BarcodeScanningResult) => {
-    if (handling.current) return;
-    if (!isAttendanceCode(data)) {
-      setMessage('That is not a check-in code. Scan the code on the attendance kiosk.');
-      return;
-    }
-    handling.current = true;
-    setPhase('sending');
+  const showCode = () => {
+    setLoading(true);
     setMessage(null);
-    try {
-      setResult(await checkInApi(data.trim()));
-      setPhase('done');
-    } catch (e) {
-      setMessage(getErrorMessage(e, 'Could not check you in.'));
-      setPhase('failed');
-    } finally {
-      handling.current = false;
-    }
-  }, []);
-
-  const again = () => { setResult(null); setMessage(null); setPhase('scanning'); };
+    createCheckInPass()
+      .then(setPass)
+      .catch((e) => {
+        setMessage(getErrorMessage(e, 'Could not make a check-in code.'));
+        if (e instanceof ApiError && e.code === 'already') refresh();
+      })
+      .finally(() => setLoading(false));
+  };
 
   return (
     <View style={s.screen}>
       <PageTop />
       <ScrollView contentContainerStyle={s.content}>
         <Text style={s.title}>Check in to class</Text>
+
+        {current?.checked_in ? (
+          <InlineNotice
+            message={`Checked in to ${current.course_name} at ${timeOf(current.checked_in_at)}.`}
+            tone="success"
+          />
+        ) : null}
+        {current && !current.open ? (
+          <InlineNotice message="No class check-in is open for you right now." tone="info" />
+        ) : null}
+
+        {pass ? (
+          <View style={styles.codeCard}>
+            <Text style={styles.codeTitle}>{pass.course_name} · {pass.start_time}</Text>
+            <View style={styles.qrBox}>
+              <QrCode value={pass.qr} size={220} />
+            </View>
+            <Text style={styles.codeText}>Hold this up to the kiosk camera. Expires in {secondsLeft} s.</Text>
+          </View>
+        ) : null}
+
+        {current?.open && !current.checked_in ? (
+          <AppButton
+            label={pass ? 'Make a new code' : 'Show my code'}
+            onPress={showCode}
+            disabled={loading}
+          />
+        ) : null}
+        {loading ? <ActivityIndicator accessibilityLabel="Making a check-in code" /> : null}
+        {message ? <InlineNotice message={message} tone="error" /> : null}
+
         <View style={styles.steps}>
           {STEPS.map((step, i) => {
             const url = step.path ? labWebUrl(step.path) : null;
@@ -92,46 +137,22 @@ export default function CheckInScreen() {
             );
           })}
         </View>
-
-        {permission === null ? <ActivityIndicator accessibilityLabel="Checking camera permission" /> : null}
-        {permission && !permission.granted ? (
-          <View style={{ gap: 8 }}>
-            <InlineNotice message="The camera is needed to scan the kiosk's code." tone="info" />
-            <AppButton label="Allow camera" onPress={() => void requestPermission()} />
-          </View>
-        ) : null}
-
-        {cameraVisible ? (
-          <View style={styles.frame}>
-            <CameraView
-              style={styles.camera}
-              active={cameraVisible}
-              facing={Platform.OS === 'web' ? 'front' : 'back'}
-              barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-              onBarcodeScanned={phase === 'scanning' ? (r) => void onScanned(r) : undefined}
-            />
-          </View>
-        ) : null}
-
-        {phase === 'sending' ? <ActivityIndicator accessibilityLabel="Checking in" /> : null}
-        {phase === 'done' && result ? (
-          <InlineNotice
-            message={`Checked in to ${result.course_name} at ${new Date(result.checked_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`}
-            tone="success"
-          />
-        ) : null}
-        {message ? <InlineNotice message={message} tone={phase === 'failed' ? 'error' : 'info'} /> : null}
-        {phase === 'done' || phase === 'failed' ? (
-          <AppButton label="Scan another code" onPress={again} variant="secondary" />
-        ) : null}
       </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  frame: { overflow: 'hidden', borderRadius: Radius.lg, backgroundColor: '#111' },
-  camera: { width: '100%', height: 280 },
+  codeCard: {
+    alignItems: 'center',
+    gap: 12,
+    padding: 16,
+    borderRadius: Radius.lg,
+    backgroundColor: Brand.black,
+  },
+  codeTitle: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
+  qrBox: { padding: 14, borderRadius: Radius.md, backgroundColor: '#ffffff' },
+  codeText: { color: '#B9B9C2', fontSize: 13, textAlign: 'center' },
   steps: {
     gap: 12,
     padding: 14,

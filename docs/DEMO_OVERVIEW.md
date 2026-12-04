@@ -118,23 +118,23 @@ admin approves the return, every watcher gets a notification.
 Registration never replaces an existing face. The admin clears it in `/admin/faces`
 (`DELETE /api/admin/users/:id/face`), then the person registers again.
 
-## 9. Attendance (kiosk `/kiosk` → app → Check in)
+## 9. Attendance (app → kiosk `/kiosk`)
 
-1. The kiosk runs the same liveness challenge and sends the frames → `POST /api/kiosk/identify
-   { challenge_id, frames }` (kiosk key). A wrong pose or a changed face is a `rejected` result.
-   Python compares the face with every registered face (ArcFace). A match must be under
-   0.5 and beat the next person by 0.08.
-2. Output `status`:
-   - `ok`: name of the class + a QR `ATT:<token>`, valid 60 s, single use (only a hash is stored)
-   - `already`: already checked in
-   - `no_class`: nothing open (check-in opens 10 min before to 20 min after the start)
-   - `retry`: no match or unsure
-   - `rejected`: no face, several faces, too small, or spoof (spoof also alerts the admin)
-3. The student opens **Check in** in the app and scans that QR → `POST /api/attendance/check-in
-   { qr_text }` → **201** `Checked in to <course>`. Errors: someone else's code (403), already
-   used (409), expired (410), already checked in (409).
+1. **Who.** In the app, **Check in → Show my code** → `POST /api/attendance/pass` gives a QR
+   `PASS:<token>` (60 s, single use, only a hash stored). Refused with `no_class`, `already` or
+   `no_face` when there is nothing to do. Or, without a phone, the person types their id at the kiosk.
+2. **Claim.** The kiosk reads the code (or the typed id) → `POST /api/kiosk/claim` (kiosk key) →
+   `{ claim_id, user_id, course_name, challenge }`, or `already`. Check-in is open 10 min before
+   to 20 min after the class start.
+3. **Face, 1:1.** The kiosk runs the liveness challenge (glasses off) → `POST /api/kiosk/verify
+   { claim_id, challenge_id, frames }`. Python compares the straight frame with **that account's**
+   registered face only (cosine distance under 0.5). Results:
+   - `ok`: the `attendance` row is written there and then, the code is used up, the person gets a
+     notification and the app's Check in screen turns green.
+   - `no_match` or `rejected` (no face, spoof, wrong pose, face changed): try again, 3 tries per
+     claim; spoofs and 3 failures in a row alert the admin.
 
-Stored: `attendance` (one row per user, class, date), `attendance_tokens`, `kiosk_events`.
+Stored: `attendance` (one row per user, class, date), `attendance_tokens` (the app codes), `kiosk_events`.
 
 ## 10. Admin web (`/admin/...`)
 

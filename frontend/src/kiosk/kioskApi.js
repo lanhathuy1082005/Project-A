@@ -43,8 +43,11 @@ export const kioskFetch = async (method, path, body, key = getKioskKey()) => {
 export const pingKiosk = (key) => kioskFetch('GET', '/api/kiosk/ping', null, key)
 // Liveness challenge: { challenge_id, poses, expires_in } (see faceChallenge.jsx)
 export const getChallenge = () => kioskFetch('POST', '/api/kiosk/challenge')
-export const identifyFace = (challengeId, frames) =>
-  kioskFetch('POST', '/api/kiosk/identify', { challenge_id: challengeId, frames })
+// Attendance: who is checking in ({ qr_text } from the app's code, or { user_id }),
+// then their face against that one account.
+export const claimCheckIn = (who) => kioskFetch('POST', '/api/kiosk/claim', who)
+export const verifyCheckIn = (claimId, challengeId, frames) =>
+  kioskFetch('POST', '/api/kiosk/verify', { claim_id: claimId, challenge_id: challengeId, frames })
 export const checkRegistrant = (id) =>
   kioskFetch('POST', '/api/auth/face/check-student', { id, mode: 'face-registration' })
 export const uploadFaceCapture = (challengeId, frames) =>

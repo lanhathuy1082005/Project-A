@@ -33,27 +33,29 @@ beforeEach(async () => {
   await app.pool.query("DELETE FROM timetable_user WHERE timetable_id = 1 AND user_id = 's2'");
   for (const [user, file] of Object.entries(FILES))
     await app.pool.query('INSERT INTO user_faces (user_id, file_name) VALUES ($1, $2)', [user, file]);
-  matchAs('s1');
+  matches(true);
+  model.faceLiveness = defaultLiveness;
   for (const id of ['s1', 's2', 't1', 'admin']) cookies[id] ??= await app.login(id);
 });
 
 const q = (sql, params) => app.pool.query(sql, params).then((r) => r.rows);
-const matchAs = (user) => {
-  model.faceIdentify = () => ({
-    match: FILES[user], distance: 0.2, second_distance: 0.7, threshold: 0.5, margin: 0.08, reason: null,
-  });
+const matches = (yes) => {
+  model.faceVerify = () => ({ match: yes, distance: yes ? 0.2 : 0.7, threshold: 0.5 });
 };
-const noMatch = (reason = 'no_match') => {
-  model.faceIdentify = () => ({ match: null, distance: 0.6, second_distance: 0.65, threshold: 0.5, margin: 0.08, reason });
+const pass = (who) => app.request('POST', '/api/attendance/pass', null, cookies[who]);
+const current = async (who) => (await app.request('GET', '/api/attendance/current', null, cookies[who])).body.data;
+const claim = (body, headers = KIOSK) => app.request('POST', '/api/kiosk/claim', body, null, headers);
+const verify = (claimed, headers = KIOSK, challenge = claimed.challenge) => app.request('POST', '/api/kiosk/verify',
+  { claim_id: claimed.claim_id, challenge_id: challenge.challenge_id, frames: challenge.poses.map(() => FRAME) },
+  null, headers);
+// The whole kiosk flow for `who`: app code -> kiosk claim -> face check.
+const checkInByCode = async (who) => {
+  const code = await pass(who);
+  assert.equal(code.status, 201, JSON.stringify(code.body));
+  const claimed = await claim({ qr_text: code.body.data.qr });
+  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
+  return { code: code.body.data, claimed: claimed.body.data, result: (await verify(claimed.body.data)).body.data };
 };
-const identify = async (headers = KIOSK) => {
-  const challenge = await app.request('POST', '/api/kiosk/challenge', null, null, KIOSK);
-  const { challenge_id, poses } = challenge.body.data;
-  const res = await app.request('POST', '/api/kiosk/identify',
-    { challenge_id, frames: poses.map(() => FRAME) }, null, headers);
-  return res.status === 200 ? res.body.data : res;
-};
-const checkIn = (who, qr) => app.request('POST', '/api/attendance/check-in', { qr_text: qr }, cookies[who]);
 
 // A class slot (course 1) starting `offset` minutes from now in lab time, with s2
 // enrolled and t1 teaching. Returns null when it would cross midnight.
@@ -72,19 +74,34 @@ const slotStartingIn = async (offset) => {
   return id;
 };
 
-describe('kiosk identify', () => {
-  test('needs the kiosk key', async () => {
-    assert.equal((await identify({})).status, 401);
-    assert.equal((await identify({ 'X-Kiosk-Key': 'wrong' })).status, 401);
+describe('app check-in code', () => {
+  test('only when a class is open, not yet checked in, with a registered face', async (t) => {
+    if (!(await slotStartingIn(90))) return t.skip('near midnight in lab time');
+    const closed = await pass('s2');
+    assert.deepEqual([closed.status, closed.body.code], [409, 'no_class']);
+    assert.equal((await q('SELECT COUNT(*)::int n FROM attendance_tokens'))[0].n, 0);
+    assert.deepEqual(await current('s2'), { open: false, checked_in: false });
+    assert.equal((await app.request('POST', '/api/attendance/pass')).status, 401);
   });
 
-  test('identified but no open class: says so and makes no code', async (t) => {
-    if (!(await slotStartingIn(90))) return t.skip('near midnight in lab time');
-    matchAs('s2');
-    const result = await identify();
-    assert.deepEqual([result.status, result.user_id, result.qr], ['no_class', 's2', undefined]);
-    assert.equal(result.message, 'No class check-in is open for you right now.');
-    assert.equal((await q('SELECT COUNT(*)::int n FROM attendance_tokens'))[0].n, 0);
+  test('the code carries only a random token; the server keeps its hash; 60 s', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    const res = await pass('s2');
+    assert.equal(res.status, 201);
+    const { qr, expires_at: expires } = res.body.data;
+    assert.match(qr, /^PASS:[A-Za-z0-9_-]{43}$/);
+    const [row] = await q('SELECT token_hash, user_id FROM attendance_tokens');
+    assert.equal(row.token_hash, crypto.createHash('sha256').update(qr.slice(5)).digest('hex'));
+    assert.equal(row.user_id, 's2');
+    const seconds = (new Date(expires) - Date.now()) / 1000;
+    assert.ok(seconds > 50 && seconds <= 61, `expires in ~60 s, got ${seconds}`);
+  });
+
+  test('no registered face: told to register first', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    await q("DELETE FROM user_faces WHERE user_id = 's2'");
+    const res = await pass('s2');
+    assert.deepEqual([res.status, res.body.code], [409, 'no_face']);
   });
 });
 
@@ -92,164 +109,155 @@ describe('check-in window (10 min before to 20 min after the start)', () => {
   for (const [offset, open] of [[5, true], [-15, true], [15, false], [-25, false]]) {
     test(`a class starting ${offset > 0 ? `in ${offset}` : `${-offset} min ago`}: ${open ? 'open' : 'closed'}`, async (t) => {
       if (!(await slotStartingIn(offset))) return t.skip('near midnight in lab time');
-      matchAs('s2');
-      assert.equal((await identify()).status, open ? 'ok' : 'no_class');
+      assert.equal((await pass('s2')).status, open ? 201 : 409);
+      assert.equal((await claim({ user_id: 's2' })).status, open ? 200 : 409);
     });
   }
-
-  test("the class's teacher can check in too", async (t) => {
-    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    matchAs('t1');
-    const result = await identify();
-    assert.equal(result.status, 'ok');
-    assert.equal((await checkIn('t1', result.qr)).status, 201);
-  });
 });
 
-describe('single-use QR token', () => {
-  test('the QR carries only a random token; the server keeps its hash', async (t) => {
-    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    matchAs('s2');
-    const { qr, expires_at: expires } = await identify();
-    assert.match(qr, /^ATT:[A-Za-z0-9_-]{43}$/);
-    assert.ok(!qr.includes('s2'));
-    const [row] = await q('SELECT token_hash, user_id FROM attendance_tokens');
-    assert.equal(row.token_hash, crypto.createHash('sha256').update(qr.slice(4)).digest('hex'));
-    assert.notEqual(row.token_hash, qr.slice(4));
-    const seconds = (new Date(expires) - Date.now()) / 1000;
-    assert.ok(seconds > 50 && seconds <= 61, `expires in ~60 s, got ${seconds}`);
+describe('kiosk: who, then face', () => {
+  test('claim and verify need the kiosk key', async () => {
+    assert.equal((await claim({ user_id: 's2' }, {})).status, 401);
+    assert.equal((await claim({ user_id: 's2' }, { 'X-Kiosk-Key': 'wrong' })).status, 401);
+    assert.equal((await app.request('POST', '/api/kiosk/verify', {})).status, 401);
   });
 
-  test('only its owner can redeem it, once, before it expires', async (t) => {
+  test('app code: the face is checked against that account only, then attendance is recorded', async (t) => {
     const slot = await slotStartingIn(0);
     if (!slot) return t.skip('near midnight in lab time');
-    matchAs('s2');
-    const { qr } = await identify();
-    assert.equal((await checkIn('s1', qr)).status, 403, "someone else's code");
-    const ok = await checkIn('s2', qr);
-    assert.equal(ok.status, 201, JSON.stringify(ok.body));
+    const { claimed, result } = await checkInByCode('s2');
+    assert.deepEqual([claimed.status, claimed.user_id, claimed.attempts_left], ['claimed', 's2', 3]);
+    assert.deepEqual([...claimed.challenge.poses].sort(), ['left', 'right', 'straight']);
+    assert.equal(model.lastBody.reference_file, FILES.s2, '1:1 with s2\'s face');
+    assert.equal(model.lastBody.frames.length, 3);
+    assert.equal(result.status, 'ok', JSON.stringify(result));
     const [row] = await q('SELECT user_id, timetable_id, session_date, kiosk_at FROM attendance');
     assert.equal(row.user_id, 's2');
     assert.equal(row.timetable_id, slot);
     assert.ok(row.session_date && row.kiosk_at);
     assert.equal((await q("SELECT COUNT(*)::int n FROM notifications WHERE user_id = 's2' AND type = 'attendance_recorded'"))[0].n, 1);
-    assert.equal((await checkIn('s2', qr)).status, 409, 'single use');
+    assert.equal((await current('s2')).checked_in, true, 'the app sees it');
   });
 
-  test('an expired code is refused', async (t) => {
+  test('typed id works the same way', async (t) => {
     if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    matchAs('s2');
-    const { qr } = await identify();
-    await q("UPDATE attendance_tokens SET expires_at = NOW() - INTERVAL '1 second'");
-    const res = await checkIn('s2', qr);
-    assert.equal(res.status, 410);
-    assert.equal((await q('SELECT COUNT(*)::int n FROM attendance'))[0].n, 0);
+    const claimed = (await claim({ user_id: ' s2 ' })).body.data;
+    assert.equal(claimed.user_id, 's2');
+    assert.equal((await verify(claimed)).body.data.status, 'ok');
   });
 
-  test('garbage and unknown codes are refused', async () => {
-    assert.equal((await checkIn('s2', 'i:12')).status, 400);
-    assert.equal((await checkIn('s2', 'ATT:short')).status, 400);
-    assert.equal((await checkIn('s2', `ATT:${crypto.randomBytes(32).toString('base64url')}`)).status, 404);
-    assert.equal((await app.request('POST', '/api/attendance/check-in', { qr_text: 'ATT:x' })).status, 401);
-  });
-});
-
-describe('one check-in per person per class session', () => {
-  test('a second code for the same session cannot add a second row', async (t) => {
+  test("the class's teacher can check in too", async (t) => {
     if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    matchAs('s2');
-    const first = await identify();
-    const second = await identify();
-    assert.equal((await checkIn('s2', first.qr)).status, 201);
-    const again = await checkIn('s2', second.qr);
-    assert.equal(again.status, 409);
-    assert.equal(again.body.message, 'Already checked in');
+    const { result } = await checkInByCode('t1');
+    assert.equal(result.status, 'ok');
+  });
+
+  test('typed ids without a face, unknown ids and ids with no class are refused', async (t) => {
+    if (!(await slotStartingIn(90))) return t.skip('near midnight in lab time');
+    assert.deepEqual([(await claim({ user_id: 'nobody' })).body.code], ['no_face']);
+    const noClass = await claim({ user_id: 's2' });
+    assert.deepEqual([noClass.status, noClass.body.code], [409, 'no_class']);
+    assert.equal((await claim({})).status, 400);
+  });
+
+  test('bad, used and expired codes are refused', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    assert.equal((await claim({ qr_text: 'i:12' })).status, 400);
+    assert.equal((await claim({ qr_text: `PASS:${crypto.randomBytes(32).toString('base64url')}` })).status, 404);
+    const { code } = await checkInByCode('s2');
+    assert.deepEqual([(await claim({ qr_text: code.qr })).body.code], ['used']);
+    await q('DELETE FROM attendance');
+    const fresh = (await pass('s2')).body.data;
+    await q("UPDATE attendance_tokens SET expires_at = NOW() - INTERVAL '1 second' WHERE used_at IS NULL");
+    assert.equal((await claim({ qr_text: fresh.qr })).status, 410);
+  });
+
+  test('a code is only used up by a successful face check', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    const code = (await pass('s2')).body.data;
+    matches(false);
+    await verify((await claim({ qr_text: code.qr })).body.data);
+    assert.equal((await q('SELECT used_at FROM attendance_tokens'))[0].used_at, null);
+    matches(true);
+    assert.equal((await verify((await claim({ qr_text: code.qr })).body.data)).body.data.status, 'ok');
+    assert.ok((await q('SELECT used_at FROM attendance_tokens'))[0].used_at);
+  });
+
+  test('one check-in per person per class session', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    await checkInByCode('s2');
+    const again = await claim({ user_id: 's2' });
+    assert.deepEqual([again.body.data.status, again.body.data.message], ['already', 'Already checked in.']);
+    const code = await pass('s2');
+    assert.deepEqual([code.status, code.body.code], [409, 'already']);
     assert.equal((await q('SELECT COUNT(*)::int n FROM attendance'))[0].n, 1);
-  });
-
-  test('after checking in, the kiosk says "Already checked in" and makes no code', async (t) => {
-    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    matchAs('s2');
-    await checkIn('s2', (await identify()).qr);
-    const tokensBefore = (await q('SELECT COUNT(*)::int n FROM attendance_tokens'))[0].n;
-    const result = await identify();
-    assert.deepEqual([result.status, result.message, result.qr], ['already', 'Already checked in.', undefined]);
-    assert.equal((await q('SELECT COUNT(*)::int n FROM attendance_tokens'))[0].n, tokensBefore);
   });
 });
 
 describe('failures and suspicious cases', () => {
   const alerts = () => q("SELECT title FROM notifications WHERE user_id = 'admin' AND type = 'face_alert' ORDER BY id");
 
-  test('no match or ambiguous asks to retry; 3 in a row alert the admin once per streak', async () => {
-    noMatch();
-    assert.equal((await identify()).status, 'retry');
-    noMatch('ambiguous');
-    await identify();
+  test('a face that does not match gets 3 tries, each with a new challenge', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    matches(false);
+    let claimed = (await claim({ user_id: 's2' })).body.data;
+    let challenge = claimed.challenge;
+    for (const left of [2, 1, 0]) {
+      const result = (await verify(claimed, KIOSK, challenge)).body.data;
+      assert.deepEqual([result.status, result.attempts_left], ['no_match', left]);
+      assert.equal(Boolean(result.challenge), left > 0);
+      challenge = result.challenge;
+    }
+    const after = await app.request('POST', '/api/kiosk/verify',
+      { claim_id: claimed.claim_id, challenge_id: 'x', frames: [FRAME] }, null, KIOSK);
+    assert.deepEqual([after.status, after.body.code], [400, 'claim_expired']);
+    assert.equal((await q('SELECT COUNT(*)::int n FROM attendance'))[0].n, 0);
+  });
+
+  test('3 failed face checks in a row alert the admin once per streak', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    matches(false);
+    const tryOnce = async () => verify((await claim({ user_id: 's2' })).body.data);
+    await tryOnce(); await tryOnce();
     assert.equal((await alerts()).length, 0);
-    noMatch();
-    await identify();
+    await tryOnce();
     assert.deepEqual((await alerts()).map((a) => a.title), ['Repeated failed face check-ins']);
-    await identify();
+    await tryOnce();
     assert.equal((await alerts()).length, 1, 'same streak, no repeat');
-    matchAs('s1');
-    await identify(); // a success ends the streak
-    noMatch();
-    await identify(); await identify(); await identify();
-    assert.equal((await alerts()).length, 2, 'a new streak alerts again');
   });
 
-  test('old failures (over 10 minutes) do not count towards a streak', async () => {
-    noMatch();
-    await identify(); await identify();
+  test('old failures (over 10 minutes) do not count towards a streak', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    matches(false);
+    const tryOnce = async () => verify((await claim({ user_id: 's2' })).body.data);
+    await tryOnce(); await tryOnce();
     await q("UPDATE kiosk_events SET created_at = NOW() - INTERVAL '11 minutes'");
-    await identify();
+    await tryOnce();
     assert.equal((await alerts()).length, 0);
   });
 
-  test('an anti-spoofing hit is rejected and alerts the admin', async () => {
-    model.faceIdentify = () => ({ status: 422, body: { detail: { reason: 'spoof', message: 'This looks like a photo or a screen.' } } });
-    const result = await identify();
-    assert.deepEqual([result.status, result.reason], ['rejected', 'spoof']);
+  test('an anti-spoofing hit is rejected, counts as a try and alerts the admin', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    model.faceLiveness = () => ({ status: 422, body: { detail: { reason: 'spoof', message: 'This looks like a photo or a screen.', step: 0 } } });
+    const result = (await verify((await claim({ user_id: 's2' })).body.data)).body.data;
+    assert.deepEqual([result.status, result.reason, result.attempts_left], ['rejected', 'spoof', 2]);
     assert.deepEqual((await alerts()).map((a) => a.title), ['Possible spoofing at the kiosk']);
   });
 
-  test('no face in the frame is a plain rejection, not a failure', async () => {
-    model.faceIdentify = () => ({ status: 422, body: { detail: { reason: 'no_face', message: 'No face found.' } } });
-    for (let i = 0; i < 4; i += 1) assert.equal((await identify()).status, 'rejected');
+  test('a wrong pose is a rejection that says which step, without an alert', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    model.faceLiveness = () => ({ status: 422, body: { detail: { reason: 'wrong_pose', message: 'Turn your head to your left when asked.', step: 2 } } });
+    const result = (await verify((await claim({ user_id: 's2' })).body.data)).body.data;
+    assert.deepEqual([result.status, result.reason, result.step], ['rejected', 'wrong_pose', 2]);
     assert.equal((await alerts()).length, 0);
   });
 
-  test('a wrong pose is a plain rejection that says which step', async () => {
-    model.faceLiveness = () => ({ status: 422, body: { detail: { reason: 'wrong_pose', message: 'Turn your head to your left when asked.', step: 2 } } });
-    try {
-      const result = await identify();
-      assert.deepEqual([result.status, result.reason, result.step], ['rejected', 'wrong_pose', 2]);
-      assert.match(result.message, /left/);
-      assert.equal((await alerts()).length, 0);
-    } finally {
-      model.faceLiveness = defaultLiveness;
-    }
-  });
-
-  test('the kiosk asks the face service to identify the straight frame', async () => {
-    matchAs('s1');
-    await identify();
-    assert.equal(model.lastPath, '/face/liveness');
-    assert.equal(model.lastBody.identify, true);
-    assert.equal(model.lastBody.frames.length, 3);
-  });
-
-  test('a challenge cannot be reused for a second check-in', async () => {
-    const { challenge_id, poses } = (await app.request('POST', '/api/kiosk/challenge', null, null, KIOSK)).body.data;
-    const body = { challenge_id, frames: poses.map(() => FRAME) };
-    assert.equal((await app.request('POST', '/api/kiosk/identify', body, null, KIOSK)).status, 200);
-    const again = await app.request('POST', '/api/kiosk/identify', body, null, KIOSK);
+  test('a challenge cannot be reused', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    matches(false);
+    const claimed = (await claim({ user_id: 's2' })).body.data;
+    await verify(claimed);
+    const again = await verify(claimed);
     assert.deepEqual([again.status, again.body.code], [400, 'challenge_expired']);
-  });
-
-  test('a match whose face file has no account behind it is treated as no match', async () => {
-    model.faceIdentify = () => ({ match: `${crypto.randomUUID()}.jpg`, distance: 0.1, second_distance: 0.9, threshold: 0.5, margin: 0.08, reason: null });
-    assert.equal((await identify()).status, 'retry');
   });
 });

@@ -106,7 +106,7 @@ function Registration() {
                 <div style={s.hint} aria-live="polite">{step === 'saving' ? 'Saving…' : FACE_HINTS[status]}</div>
               )}
             </div>
-            <p style={s.text}>Face the camera alone, in good light, without glasses if possible.</p>
+            <p style={s.text}>Take off glasses, face the camera alone in good light, and follow the arrows.</p>
             {cameraError ? <p style={s.error} role="alert">{cameraError}</p> : null}
             <button type="button" style={s.secondary} onClick={reset} disabled={step === 'saving'}>Cancel</button>
           </>

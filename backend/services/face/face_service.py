@@ -53,10 +53,9 @@ FACE_MIN_SIZE_PX = int(os.getenv("FACE_MIN_SIZE_PX", "112"))          # ArcFace 
 FACE_MIN_DETECTION_CONFIDENCE = float(os.getenv("FACE_MIN_DETECTION_CONFIDENCE", "0.9"))
 FACE_ANTI_SPOOFING = os.getenv("FACE_ANTI_SPOOFING", "true").lower() == "true"
 FACE_MAX_IMAGE_BYTES = 8 * 1024 * 1024
-# 1:N identification at the kiosk: nearest face must be under the threshold and
-# beat the second-best by the margin (cosine distance on ArcFace embeddings).
-FACE_IDENTIFY_THRESHOLD = float(os.getenv("FACE_IDENTIFY_THRESHOLD", "0.5"))
-FACE_IDENTIFY_MARGIN = float(os.getenv("FACE_IDENTIFY_MARGIN", "0.08"))
+# 1:1 check at the kiosk: the person says who they are (app QR or typed id) and the
+# face must be within this cosine distance (ArcFace) of that account's registered face.
+FACE_VERIFY_THRESHOLD = float(os.getenv("FACE_VERIFY_THRESHOLD", "0.5"))
 FACE_INDEX = FaceIndex()
 # Liveness challenge (see face_liveness.py): yaw ratio limits for "straight" and
 # "turned", the most two frames of one person may differ, and a mirror switch.
@@ -206,16 +205,15 @@ class IndexRequest(BaseModel):
 class LivenessRequest(BaseModel):
     poses:    list[str]       # e.g. ["left", "straight", "right"], chosen by Express
     frames:   list[str]       # base64 JPEG/PNG, one per pose, in the same order
-    identify: bool = False    # also find who it is (kiosk); registration does not
+    # Kiosk: the registered face of the person who claimed to be checking in (1:1).
+    # Registration leaves it out.
+    reference_file: Optional[str] = None
 
 
-class IdentifyResponse(BaseModel):
-    match:           Optional[str]    # reference file name of the matched face
-    distance:        Optional[float]
-    second_distance: Optional[float]
-    threshold:       float
-    margin:          float
-    reason:          Optional[str]    # no_match | ambiguous
+class VerifyResponse(BaseModel):
+    match:     bool
+    distance:  float
+    threshold: float
 
 
 @app.post("/face/index/add")
@@ -239,7 +237,7 @@ class LivenessResponse(BaseModel):
     ok:         bool
     main_index: int                          # the "straight" frame (stored at registration)
     yaws:       list[Optional[float]]
-    identify:   Optional[IdentifyResponse]
+    verify:     Optional[VerifyResponse]
 
 
 @app.post("/face/liveness", response_model=LivenessResponse)
@@ -285,12 +283,19 @@ def face_liveness(req: LivenessRequest):
     if not same["ok"]:
         reject(same["reason"], same["message"], same["step"])
 
-    identified = None
-    if req.identify:
-        identified = FACE_INDEX.identify(embeddings[main], FACE_IDENTIFY_THRESHOLD, FACE_IDENTIFY_MARGIN)
-        log.info("[face] identify match=%s d=%s second=%s reason=%s", identified["match"],
-                 identified["distance"], identified["second_distance"], identified["reason"])
-    return {"ok": True, "main_index": main, "yaws": yaws, "identify": identified}
+    verified = None
+    if req.reference_file:
+        path = reference_path(req.reference_file)
+        distance = FACE_INDEX.distance(req.reference_file, embeddings[main])
+        if distance is None:  # not indexed yet (e.g. the add failed): index it now
+            if not path.exists():
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Registered face file is missing")
+            FACE_INDEX.put(req.reference_file, pipeline.embed_largest_face(pipeline.read_image(path)))
+            distance = FACE_INDEX.distance(req.reference_file, embeddings[main])
+        verified = {"match": distance < FACE_VERIFY_THRESHOLD, "distance": round(distance, 4),
+                    "threshold": FACE_VERIFY_THRESHOLD}
+        log.info("[face] verify match=%s d=%.4f", verified["match"], distance)
+    return {"ok": True, "main_index": main, "yaws": yaws, "verify": verified}
 
 
 app.include_router(scan_router)

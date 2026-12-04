@@ -36,9 +36,10 @@ const nudge = (want, seen) => {
 
 // Resolves to { challengeId, frames }. onPrompt({ pose, step, total, state, hint })
 // shows progress (state: 'turn' | 'hold' | 'done') and onPrompt(null) clears it;
-// isCancelled() stops the challenge.
-export async function runFaceChallenge({ capture, readPose, onPrompt, isCancelled = () => false }) {
-  const { data } = await getChallenge()
+// isCancelled() stops the challenge. `challenge` is one the server already gave
+// (kiosk check-in); without it a new one is fetched.
+export async function runFaceChallenge({ capture, readPose, onPrompt, isCancelled = () => false, challenge = null }) {
+  const data = challenge ?? (await getChallenge()).data
   const flip = data.yaw_flip ? -1 : 1
   const frames = []
   let shown = ''

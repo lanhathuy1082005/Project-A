@@ -15,10 +15,10 @@
 - Kiosk (Phase 4): `KIOSK_KEY` entered once per tablet; no PIN, no login on the tablet.
   Registration (`/face/register`) for any directory student/teacher, never overwrites
   (admin clears via `DELETE /api/admin/users/:id/face`); creates the account with no
-  password yet (first login sets it). Attendance (`/kiosk`): 1:N identify (threshold 0.5,
-  margin 0.08), window 10 min before → 20 min after start, QR `ATT:<token>` (60 s, hashed,
-  single use), redeemed in the app's Check in; rows in `attendance` (one per session).
-  Admin alerts: 3 failed IDs in a row within 10 min (once per streak), every spoof hit.
+  password yet (first login sets it). Attendance (`/kiosk`): who first (app code
+  `PASS:<token>`, 60 s, hashed, single use; or typed id), then face 1:1 against that
+  account (< 0.5), 3 tries; window 10 min before → 20 min after start; row written at
+  the kiosk. Admin alerts: 3 failed face checks in a row (once per streak), every spoof.
 - Web dev server is https (mkcert) and proxies `/api`; leave `VITE_API_URL` empty.
 - Demo: `npm run set-ip` after a network change; `SERVE_WEB=true` + `npm run build:served`
   serves web + API on one origin (http PORT for phones, https HTTPS_PORT if certs set).

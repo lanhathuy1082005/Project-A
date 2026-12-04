@@ -1,118 +1,197 @@
-import { useEffect, useRef, useState } from 'react'
-import QRCode from 'react-qr-code'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Scanner } from '@yudiel/react-qr-scanner'
 import KioskKeyGate from '../kiosk/KioskKeyGate.jsx'
 import ChallengePrompt from '../kiosk/ChallengePrompt.jsx'
 import { runFaceChallenge } from '../kiosk/faceChallenge.js'
-import { identifyFace } from '../kiosk/kioskApi.js'
+import { claimCheckIn, verifyCheckIn } from '../kiosk/kioskApi.js'
 import { FACE_HINTS, useFaceCamera, useWakeLock } from '../kiosk/useFaceCamera.js'
 import { kioskStyles as s } from '../kiosk/kioskStyles.js'
 
-// Attendance kiosk, left open on a tablet. Once one face has been in view for
-// HOLD_MS it runs a liveness challenge (look straight / turn left / turn right in
-// the server's random order, one frame each) and sends the frames; after every
-// answer the page waits COOLDOWN_MS before looking again. It never logs anyone in.
-const HOLD_MS = 1200
+// Attendance kiosk, left open on a tablet. Two steps:
+//   1. Who: the person shows the check-in code from the app (Check in → Show my
+//      code), read by the camera, or types their id.
+//   2. Face: a liveness challenge (look straight / turn left / turn right in the
+//      server's order); the server compares the face with that one account and,
+//      on a match, records attendance. Up to 3 tries, then back to step 1.
+// It never logs anyone in.
 const MESSAGE_MS = 4500
-const COOLDOWN_MS = 2500
-const ERROR_BACKOFF_MS = 5000
+const RETRY_MS = 2500
+const MAX_POSE_RETRIES = 2
 
 function AttendanceKiosk() {
   useWakeLock(true)
-  const [phase, setPhase] = useState('watching') // watching | challenge | sending | showing | cooldown
-  const { videoRef, status, error: cameraError, capture, readPose } = useFaceCamera({
-    active: true, fast: phase === 'challenge',
-  })
-  const [result, setResult] = useState(null)
+  // who | claiming | face | sending | result
+  const [phase, setPhase] = useState('who')
+  const [typing, setTyping] = useState(false)
+  const [typedId, setTypedId] = useState('')
+  const [claim, setClaim] = useState(null) // { claim_id, user_id, course_name, start_time }
+  const [challenge, setChallenge] = useState(null)
+  const [result, setResult] = useState(null) // { status, message, attempts_left?, final }
+  const [whoError, setWhoError] = useState(null)
   const [prompt, setPrompt] = useState(null)
+  // The face camera stays on between tries, so a retry does not restart it.
+  const retrying = phase === 'result' && result && !result.final
+  const { videoRef, status, error: cameraError, capture, readPose } = useFaceCamera({
+    active: phase === 'face' || phase === 'sending' || Boolean(retrying), fast: phase === 'face',
+  })
+  const running = useRef(false)
+  const poseRetries = useRef(0)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
-  const [secondsLeft, setSecondsLeft] = useState(0)
-  const readySince = useRef(null)
 
-  // Run the challenge once a single face has been held long enough.
+  const startOver = useCallback(() => {
+    setPhase('who'); setClaim(null); setChallenge(null); setResult(null)
+    setPrompt(null); setTypedId(''); setTyping(false)
+  }, [])
+
+  // Step 1: a code from the camera, or a typed id.
+  const submitWho = useCallback(async (who) => {
+    setPhase('claiming')
+    setWhoError(null)
+    try {
+      const { data } = await claimCheckIn(who)
+      if (data.status === 'already') {
+        setResult({ ...data, final: true })
+        setPhase('result')
+        return
+      }
+      setClaim(data)
+      setChallenge(data.challenge)
+      poseRetries.current = 0
+      setPhase('face')
+    } catch (e) {
+      setWhoError(e.message)
+      setPhase('who')
+    }
+  }, [])
+
+  const onScan = (codes) => {
+    const raw = codes?.[0]?.rawValue?.trim()
+    if (!raw || phase !== 'who') return
+    void submitWho({ qr_text: raw })
+  }
+
+  // Step 2: run the challenge once the camera has started, then verify.
   useEffect(() => {
-    if (phase !== 'watching') { readySince.current = null; return }
-    if (status !== 'ready') { readySince.current = null; return }
-    readySince.current ??= Date.now()
-    const wait = Math.max(0, HOLD_MS - (Date.now() - readySince.current))
-    const timer = setTimeout(async () => {
-      // A camera that gives no frame yet ends the challenge with 'no_frame' (shown
-      // briefly, then the kiosk looks again) instead of waiting forever.
-      setPhase('challenge')
+    if (phase !== 'face' || !claim || running.current) return
+    if (status === 'starting' || status === 'insecure') return
+    running.current = true
+    void (async () => {
       try {
         const { challengeId, frames } = await runFaceChallenge({
-          capture, readPose, onPrompt: setPrompt, isCancelled: () => !mounted.current,
+          capture, readPose, onPrompt: setPrompt, challenge,
+          isCancelled: () => !mounted.current,
         })
         setPhase('sending')
-        const { data } = await identifyFace(challengeId, frames)
-        setResult(data)
+        const { data } = await verifyCheckIn(claim.claim_id, challengeId, frames)
+        const again = (data.status === 'no_match' || data.status === 'rejected') && data.attempts_left > 0
+        setChallenge(again ? data.challenge : null)
+        setResult({ ...data, final: !again })
       } catch (e) {
         if (e.code === 'cancelled') return
-        setResult({ status: 'error', message: e.message })
+        // The person did not turn in time: try again with a fresh challenge, a few times.
+        const again = e.code === 'pose_timeout' && poseRetries.current < MAX_POSE_RETRIES
+        if (again) poseRetries.current += 1
+        setChallenge(null)
+        setResult({ status: 'error', message: e.message, final: !again })
+      } finally {
+        running.current = false
       }
-      setPhase('showing')
-    }, wait)
-    return () => clearTimeout(timer)
-  }, [phase, status, capture, readPose])
+      setPhase('result')
+    })()
+  }, [phase, claim, challenge, status, capture, readPose])
 
-  // How long a result stays: the QR until it expires, messages briefly, errors back off.
+  // After a result: try the face again, or go back to step 1.
   useEffect(() => {
-    if (phase !== 'showing' || !result) return undefined
-    const until = result.status === 'ok'
-      ? new Date(result.expires_at).getTime()
-      : Date.now() + (result.status === 'error' ? ERROR_BACKOFF_MS : MESSAGE_MS)
-    const tick = () => {
-      const left = Math.max(0, Math.ceil((until - Date.now()) / 1000))
-      setSecondsLeft(left)
-      if (left <= 0) { setResult(null); setPhase('cooldown') }
-    }
-    tick()
-    const timer = setInterval(tick, 250)
-    return () => clearInterval(timer)
-  }, [phase, result])
-
-  useEffect(() => {
-    if (phase !== 'cooldown') return undefined
-    const timer = setTimeout(() => setPhase('watching'), COOLDOWN_MS)
+    if (phase !== 'result' || !result) return undefined
+    const timer = setTimeout(() => {
+      if (result.final) startOver()
+      else { setResult(null); setPhase('face') }
+    }, result.final ? MESSAGE_MS : RETRY_MS)
     return () => clearTimeout(timer)
-  }, [phase])
+  }, [phase, result, startOver])
 
-  const done = () => { setResult(null); setPhase('cooldown') }
-  const hint = phase === 'sending' ? 'Checking…' : phase === 'cooldown' ? 'Next person…' : FACE_HINTS[status]
-
-  // The <video> stays mounted the whole time (only hidden while a result is
-  // shown): unmounting it dropped the camera stream, so after the first answer
-  // the page showed a black frame and stayed on "Hold still…".
-  const showingResult = phase === 'showing' && result
+  const ok = result?.status === 'ok' || result?.status === 'already'
   return (
     <div style={s.page}>
       <div style={s.panel}>
         <h1 style={s.title}>Class check-in</h1>
-        {showingResult && result.status === 'ok' ? (
+
+        {phase === 'who' || phase === 'claiming' ? (
+          typing ? (
+            <form
+              style={{ display: 'grid', gap: 12 }}
+              onSubmit={(e) => { e.preventDefault(); if (typedId.trim()) void submitWho({ user_id: typedId.trim() }) }}
+            >
+              <p style={s.text}>Type your student or teacher id.</p>
+              <input
+                style={s.input} value={typedId} onChange={(e) => setTypedId(e.target.value)}
+                placeholder="e.g. user2" aria-label="Student or teacher id" autoComplete="off" autoCapitalize="none"
+              />
+              <button style={s.button} type="submit" disabled={!typedId.trim() || phase === 'claiming'}>
+                {phase === 'claiming' ? 'Checking…' : 'Continue'}
+              </button>
+              <button type="button" style={s.secondary} onClick={() => { setTyping(false); setWhoError(null) }}>
+                Show my code instead
+              </button>
+            </form>
+          ) : (
+            <>
+              <p style={s.text}>
+                Open <b>Check in</b> in the app, tap <b>Show my code</b> and hold it up to the camera.
+              </p>
+              <div style={s.videoWrap}>
+                <Scanner
+                  onScan={onScan}
+                  onError={() => setWhoError('Camera unavailable. Type your id instead.')}
+                  constraints={{ facingMode: 'user' }}
+                  formats={['qr_code']}
+                  paused={phase !== 'who'}
+                  scanDelay={500}
+                  components={{ finder: true }}
+                  styles={{ container: { width: '100%', height: '100%' } }}
+                />
+                <div style={s.hint} aria-live="polite">{phase === 'claiming' ? 'Checking…' : 'Show your check-in code'}</div>
+              </div>
+              <button type="button" style={s.secondary} onClick={() => { setTyping(true); setWhoError(null) }}>
+                No phone? Type my id
+              </button>
+            </>
+          )
+        ) : null}
+
+        {claim && (phase === 'face' || phase === 'sending' || retrying) ? (
+          <p style={s.big}>{claim.user_id}: {claim.course_name}</p>
+        ) : null}
+
+        {/* The video stays mounted between tries: unmounting it drops the camera stream. */}
+        {phase === 'face' || phase === 'sending' || retrying ? (
           <>
-            <p style={s.big}>Hi {result.user_id}: {result.course_name}</p>
-            <p style={s.text}>Open <b>Check in</b> in the app and scan this code.</p>
-            <div style={s.qrBox}><QRCode value={result.qr} size={280} /></div>
-            <p style={s.text}>Expires in {secondsLeft} s</p>
-            <button type="button" style={s.secondary} onClick={done}>Done</button>
-          </>
-        ) : showingResult ? (
-          <>
-            {result.user_id ? <p style={s.big}>Hi {result.user_id}</p> : null}
-            <p style={result.status === 'already' ? s.ok : s.error} role="status">{result.message}</p>
+            <div style={s.videoWrap}>
+              <video ref={videoRef} style={s.video} autoPlay playsInline muted />
+              <ChallengePrompt prompt={prompt} />
+              {retrying ? (
+                <div style={{ ...s.hint, color: '#fca5a5' }} role="status">
+                  {result.message} Trying again{result.attempts_left != null ? ` (${result.attempts_left} left)` : ''}…
+                </div>
+              ) : phase === 'sending' || !prompt ? (
+                <div style={s.hint} aria-live="polite">{phase === 'sending' ? 'Checking…' : FACE_HINTS[status]}</div>
+              ) : null}
+            </div>
+            <p style={s.text}>Please take off glasses and follow the arrows.</p>
+            {cameraError ? <p style={s.error} role="alert">{cameraError}</p> : null}
+            <button type="button" style={s.secondary} onClick={startOver} disabled={phase !== 'face'}>Cancel</button>
           </>
         ) : null}
-        <div style={{ ...s.videoWrap, display: showingResult ? 'none' : undefined }}>
-          <video ref={videoRef} style={s.video} autoPlay playsInline muted />
-          <ChallengePrompt prompt={prompt} />
-          {phase === 'challenge' ? null : <div style={s.hint} aria-live="polite">{hint}</div>}
-        </div>
-        {showingResult ? null : (
+
+        {phase === 'result' && result?.final ? (
           <>
-            <p style={s.text}>Look at the camera to check in to your class.</p>
-            {cameraError ? <p style={s.error} role="alert">{cameraError}</p> : null}
+            {result.user_id ? <p style={s.big}>{result.user_id}</p> : null}
+            <p style={ok ? s.ok : s.error} role="status">{ok ? `✓ ${result.message}` : result.message}</p>
           </>
-        )}
+        ) : null}
+
+        {whoError && (phase === 'who' || phase === 'claiming') ? <p style={s.error} role="alert">{whoError}</p> : null}
       </div>
     </div>
   )
