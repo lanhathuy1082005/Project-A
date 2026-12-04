@@ -36,9 +36,11 @@ Run each in its own terminal, in this order.
 2. **Fresh start (optional, before a rehearsal)** — with the backend and Python service
    stopped: `npm run reset:demo -- --yes`. It backs up to `database/backups/`, then clears
    loans, requests, attendance, notifications, faces and every non-admin user (they sign up
-   again on their next login). Items, units, QR links, labs, classes and admins are kept.
+   again on their next login). Items, units, QR links, labs, classes, admins and accounts
+   created on the admin **Accounts** page are kept.
 3. **Demo data** — `npm run seed:demo` (demo passwords and devices: see *Demo accounts*) creates a class starting *now* (teacher1 with
-   user1–user4) and links every item to it. `npm run seed:demo -- --starts-in 60`
+   user1–user4), links every item to it and checks everyone out of it, so check-in can be
+   shown again. `npm run seed:demo -- --starts-in 60`
    demos "class in one hour". user5 has no classes (shows the request flow).
 4. **Python face + scan service** (stays on this PC; only Node calls it):
    `cd backend\services\face` →

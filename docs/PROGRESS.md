@@ -5,7 +5,8 @@
 - Scanning: QR first for single items; kits picked from list (`KIT_QR_REQUIRED=false`),
   kit returns by contents only; failed return scans never block (`return_flag`).
 - Directory (`mockDirectory.js`): users user1-5, teacher1-3 and classes, synced at start;
-  `npm run seed:demo [-- --starts-in N]` = class starting now. Borrow basis: own class
+  admin Accounts page adds others (`users.created_by`, kept by sync and reset:demo).
+  `npm run seed:demo [-- --starts-in N]` = class starting now, everyone checked out. Basis: own class
   now, else approved window (`borrow_permissions`), else 403 `request_required`.
 - Notifications in-app only (event ones in the event's transaction, minute job deduped).
 - Requests: approvers per type (see requestService.js header); approval creates the window.
@@ -22,19 +23,18 @@
 - Web dev server is https (mkcert) and proxies `/api`; leave `VITE_API_URL` empty.
 - Demo: `npm run set-ip` after a network change; `SERVE_WEB=true` + `npm run build:served`
   serves web + API on one origin (http PORT for phones, https HTTPS_PORT if certs set).
-  `npm run reset:demo -- --yes` backs up, then clears activity + non-admin users (keeps
-  items, units, QR links, labs, classes, admins); see `docs/DEMO_OVERVIEW.md`.
+  `npm run reset:demo -- --yes` backs up, clears activity + non-admin users (keeps items,
+  units, QR links, labs, classes, admins, admin-made accounts); see `docs/DEMO_OVERVIEW.md`.
 
 ## Done
 - loan-scan-flow, phase1-4 branches (see git log); phase5-admin-demo (PR #4): admin web
   pages, same-origin serving, set-ip, reset:demo, README startup steps; Project-B UI port
   (phu1009/Project-B-Qualcomm-Lab dbeec05: branding, webcam QR, remember-login, History scope).
-- feature/face-liveness: liveness challenge, 1:1 kiosk check-in; docs/anti-spoofing-decisions.docx
+- feature/face-liveness: liveness, 1:1 kiosk check-in, admin Accounts page; docs/anti-spoofing-decisions.docx
   has the end-to-end face scan walkthrough (section 8) and demo script (section 9).
 
 ## Next
 - Rehearse the demo script (docx section 9) with the phone and kiosk; one id per face.
 
 ## Open
-- Two-step check-in not yet tried on a real phone + kiosk. Admin pages not seen logged in.
-- No delete-account endpoint (call `deleteUserFaces()`).
+- Scan-the-kiosk check-in not yet tried on a real phone + kiosk. No delete-account endpoint.

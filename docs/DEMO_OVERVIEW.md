@@ -21,7 +21,8 @@ Postgres and to the Python service (faces + item scanning, port 8000, never expo
 
 - At startup, `classSync` copies the mock classes into `timetable` / `timetable_user`
   (with `teacher_id`). `npm run seed:demo` adds a class starting **now**: teacher1 with
-  user1–user4, and links every item to it.
+  user1–user4, links every item to it and checks everyone out of it (run it again to
+  demo check-in again). Students the admin created and enrolled are never removed by the sync.
 - A borrow is allowed only with a **basis**: either a class period the user is in right now
   (the loan is due when the class ends), or an approved `borrow_permissions` window
   (flow 5; due at the end of the window). With no basis the API answers 403
@@ -152,6 +153,7 @@ in memory only. (`attendance_tokens` held the earlier phone-shown codes and is n
 | Reservations | All loans, overdue shown (`is_overdue`) |
 | Returns to check | Flow 4 |
 | Requests | Flow 5, admin step |
+| Accounts | Directory people and admin-made accounts; create a student (with classes) or teacher, password optional (else set at first login) |
 | Faces | Who has a face; view or clear it |
 | Notifications | The admin's own notifications |
 | Checklist, Feedback | Unchanged from before |
