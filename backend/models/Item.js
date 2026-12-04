@@ -111,12 +111,12 @@ export const getInventoryStats = async () => {
 // ── Checklist: all item_units in a lab ───────────────────────────────────────
 export const getLabChecklist = async (labId) => {
   const { rows } = await pool.query(
-    `SELECT iu.id, iu.status,
+    `SELECT iu.id, iu.status, iu.item_id, iu.lab_id,
             i.name AS item_name
      FROM item_units iu
      JOIN items i ON i.id = iu.item_id
      WHERE iu.lab_id = $1
-     ORDER BY i.name`,
+     ORDER BY i.name, iu.id`,
     [labId]
   );
   return rows;

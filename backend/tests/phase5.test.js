@@ -88,6 +88,16 @@ describe('QR token registration support', () => {
   });
 });
 
+describe('lab checklist', () => {
+  test('each unit carries its item and lab id (the page builds ITM-xxx-UNT-yyy from them)', async () => {
+    const res = await admin('/api/admin/labs/1/checklist');
+    assert.equal(res.status, 200);
+    const unit = res.body.data.find((u) => u.id === UNITS.untagged);
+    assert.deepEqual([unit.item_id, unit.lab_id, unit.item_name], [1, 1, 'Arduino-UNO-R3']);
+    assert.ok(res.body.data.every((u) => Number.isInteger(u.item_id)));
+  });
+});
+
 describe('registered faces list', () => {
   test('admin sees who has a face, newest first; nobody else can', async () => {
     await q("INSERT INTO user_faces (user_id, file_name, created_at) VALUES ('s1', $1, NOW() - INTERVAL '1 day'), ('s2', $2, NOW())",

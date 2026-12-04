@@ -30,8 +30,8 @@
 - loan-scan-flow, phase1-4 branches (see git log); phase5-admin-demo (PR #4): admin web
   pages, same-origin serving, set-ip, reset:demo, README startup steps; Project-B UI port
   (phu1009/Project-B-Qualcomm-Lab dbeec05: branding, webcam QR, remember-login, History scope).
-- feature/face-liveness: liveness, 1:1 kiosk check-in, admin Accounts page; docs/anti-spoofing-decisions.docx
-  has the end-to-end face scan walkthrough (section 8) and demo script (section 9).
+- feature/face-liveness: liveness, 1:1 kiosk check-in, admin Accounts page, QR page Add unit for
+  new items; docs/anti-spoofing-decisions.docx sections 8-9: face scan walkthrough, demo script.
 
 ## Next
 - Rehearse the demo script (docx section 9) with the phone and kiosk; one id per face.
