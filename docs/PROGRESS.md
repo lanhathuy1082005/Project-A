@@ -36,6 +36,5 @@
 - Rehearse the demo script (docx section 9) with the phone and kiosk; one id per face.
 
 ## Open
-- Not yet tried with real faces, a tablet or a phone camera. Admin pages not seen logged
-  in (no admin password available to the agent); kiosk/registration pages checked.
+- Two-step check-in not yet tried on a real phone + kiosk. Admin pages not seen logged in.
 - No delete-account endpoint (call `deleteUserFaces()`).
