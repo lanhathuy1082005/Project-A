@@ -9,7 +9,8 @@
 // Cleared: loans and scans, requests and permissions, notifications, watches,
 //   attendance and kiosk events, feedback, registered faces (rows and image files),
 //   uploaded request PDFs, and every non-admin user (they are created again on
-//   their next login, with the password typed then).
+//   their next login, with the password typed then), except accounts the admin
+//   created on the Accounts page (kept, with their password and classes).
 // Reset:   units marked Borrowed or Needs Checking go back to Available (Broken stays).
 // Kept:    roles, admin accounts, items, units and their QR links, kit types, labs,
 //   courses, course items, classes and class lists, schema_migrations.
@@ -44,6 +45,7 @@ export const resetDemoData = async (pool) => {
     const users = await client.query(
       `DELETE FROM users u
         WHERE NOT EXISTS (SELECT 1 FROM roles r WHERE r.id = u.role_id AND r.name = 'admin')
+          AND u.created_by IS NULL
        RETURNING id`);
     const units = await client.query(
       `UPDATE item_units SET status = 'Available'

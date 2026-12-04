@@ -1,0 +1,103 @@
+// Accounts on the admin web: everyone from the directory, plus accounts the admin
+// creates for students and teachers who are not in it.
+//
+// A new account can be given a password, or left without one: then, like a
+// directory account, the first login sets it. A new student can be put straight
+// into classes (the directory sync never removes them, see classSync.js); a new
+// teacher is picked as a class's teacher on the Classes page.
+import bcrypt from 'bcrypt';
+import { pool } from '../config/db.js';
+import { AppError } from '../utils/AppError.js';
+import { getMockUser, getMockUsers } from './mockDirectory.js';
+
+const ID_PATTERN = /^[A-Za-z0-9._-]{2,32}$/;
+const ROLES = new Set(['student', 'teacher']);
+const MIN_PASSWORD = 4;
+const NO_PASSWORD_YET = ''; // as in AuthService: the first login sets it
+
+// -> [{ id, role, source: 'directory' | 'admin', has_account, has_password, has_face,
+//       class_count, created_by }]  directory first, then admin-made, by id
+export const listAccounts = async () => {
+  const { rows } = await pool.query(
+    `SELECT u.id, r.name AS role, u.created_by, u.password_hash <> '' AS has_password,
+            EXISTS (SELECT 1 FROM user_faces f WHERE f.user_id = u.id) AS has_face
+       FROM users u JOIN roles r ON r.id = u.role_id
+      WHERE r.name IN ('student', 'teacher')`,
+  );
+  const { rows: enrolled } = await pool.query(
+    `SELECT user_id, COUNT(*)::int AS n FROM timetable_user GROUP BY user_id
+     UNION ALL
+     SELECT teacher_id, COUNT(*)::int FROM timetable WHERE teacher_id IS NOT NULL GROUP BY teacher_id`,
+  );
+  const classCount = new Map();
+  for (const row of enrolled) classCount.set(row.user_id, (classCount.get(row.user_id) ?? 0) + row.n);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+
+  const view = (id, role, source) => {
+    const row = byId.get(id);
+    return {
+      id, role, source,
+      has_account: Boolean(row),
+      has_password: Boolean(row?.has_password),
+      has_face: Boolean(row?.has_face),
+      class_count: classCount.get(id) ?? 0,
+      created_by: row?.created_by ?? null,
+    };
+  };
+  const directory = (await getMockUsers()).filter((u) => ROLES.has(u.role));
+  const inDirectory = new Set(directory.map((u) => u.id));
+  const made = rows
+    .filter((row) => row.created_by && !inDirectory.has(row.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  return [
+    ...directory.map((u) => view(u.id, u.role, 'directory')),
+    ...made.map((row) => view(row.id, row.role, 'admin')),
+  ];
+};
+
+// { id, role: 'student' | 'teacher', password?, class_ids?: [timetable id] } -> account
+export const createAccount = async (admin, body = {}) => {
+  const id = typeof body.id === 'string' ? body.id.trim() : '';
+  if (!ID_PATTERN.test(id))
+    throw new AppError('The id must be 2-32 letters, digits, dots, dashes or underscores', 400);
+  const role = body.role;
+  if (!ROLES.has(role)) throw new AppError('role must be student or teacher', 400);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (password && password.length < MIN_PASSWORD)
+    throw new AppError(`The password needs at least ${MIN_PASSWORD} characters (or leave it empty)`, 400);
+  const classIds = Array.isArray(body.class_ids) ? [...new Set(body.class_ids.map(Number))] : [];
+  if (classIds.some((n) => !Number.isInteger(n) || n <= 0)) throw new AppError('class_ids must be class ids', 400);
+  if (classIds.length && role !== 'student')
+    throw new AppError('Only students are enrolled here; pick a teacher on the Classes page', 400);
+
+  if (await getMockUser(id)) throw new AppError('That id is already in the school directory', 409, 'taken');
+  const passwordHash = password ? await bcrypt.hash(password, 10) : NO_PASSWORD_YET;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rowCount } = await client.query(
+      `INSERT INTO users (id, password_hash, role_id, created_by)
+       VALUES ($1, $2, (SELECT id FROM roles WHERE name = $3), $4)
+       ON CONFLICT (id) DO NOTHING`,
+      [id, passwordHash, role, admin.id],
+    );
+    if (!rowCount) throw new AppError('That id already has an account', 409, 'taken');
+    if (classIds.length) {
+      const { rows: found } = await client.query('SELECT id FROM timetable WHERE id = ANY($1::int[])', [classIds]);
+      if (found.length !== classIds.length) throw new AppError('One of the classes does not exist', 400);
+      await client.query(
+        `INSERT INTO timetable_user (timetable_id, user_id)
+         SELECT unnest($1::int[]), $2 ON CONFLICT DO NOTHING`,
+        [classIds, id],
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+  return (await listAccounts()).find((a) => a.id === id);
+};

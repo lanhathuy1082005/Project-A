@@ -4,6 +4,7 @@ import { pool } from '../config/db.js';
 import { getUserByUserId, createUser } from '../models/User.js';
 import { AppError } from '../utils/AppError.js';
 import { getMockUser } from './mockDirectory.js';
+import { findPerson } from './people.js';
 import { postFace } from './faceClient.js';
 import { readFrames, takeChallenge } from './faceChallenge.js';
 import { saveTempCapture, discardTempCapture, hasUserFace, storeUserFace } from './faceStorage.js';
@@ -37,7 +38,7 @@ export const loginUserService = async (id, password) => {
 };
 
 // ── Face registration (kiosk tablet, X-Kiosk-Key) ────────────────────────────
-// Anyone who can borrow (a directory student or teacher) can be registered.
+// Anyone who can borrow (a directory or admin-made student or teacher) can be registered.
 // An existing face is never replaced here: the lab admin clears it first.
 const faceImages = new Map();
 
@@ -59,7 +60,7 @@ const ALREADY_REGISTERED =
 export const checkStudentForFaceScan = async (id, mode) => {
   if (mode !== 'face-registration')
     throw new AppError('Attendance check-in now uses the attendance kiosk', 400);
-  const known = await getMockUser(String(id).trim());
+  const known = await findPerson(String(id).trim());
   if (!known || !BORROWER_ROLES.has(known.role))
     throw new AppError('No student or teacher with that id', 404);
   if (await hasUserFace(known.id)) throw new AppError(ALREADY_REGISTERED, 409);

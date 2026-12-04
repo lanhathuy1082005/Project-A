@@ -13,7 +13,8 @@ import { AppError }                                      from '../utils/AppError
 import { pool }                                          from '../config/db.js';
 import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
 import { getUserFace, deleteUserFaces }                  from '../services/faceStorage.js';
-import { getMockTeachers }                               from '../services/mockDirectory.js';
+import { listTeachers }                                  from '../services/people.js';
+import { createAccount, listAccounts }                   from '../services/accountService.js';
 import { updateUnitAndNotify }                           from '../services/watchService.js';
 import fs                                                from 'fs';
 
@@ -52,17 +53,17 @@ export const handleGetClassStudents = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-// A class's teacher must be a teacher in the directory (picked from GET /teachers).
+// A class's teacher must be a directory or admin-made teacher (picked from GET /teachers).
 const checkTeacher = async (teacherId) => {
   if (teacherId === undefined || teacherId === null) return;
-  const teachers = await getMockTeachers();
+  const teachers = await listTeachers();
   if (!teachers.some((t) => t.id === teacherId))
     throw new AppError('teacher_id must be one of the teachers from GET /api/admin/teachers', 400);
 };
 
 export const handleGetTeachers = async (req, res, next) => {
   try {
-    return res.json({ data: await getMockTeachers() });
+    return res.json({ data: await listTeachers() });
   } catch (err) { next(err); }
 };
 
@@ -186,6 +187,20 @@ export const handleGetUserFace = async (req, res, next) => {
 };
 
 // Clears a registered face so the person can register again at the kiosk.
+// ── Accounts ──────────────────────────────────────────────────────────────────
+export const handleGetAccounts = async (req, res, next) => {
+  try {
+    return res.json({ data: await listAccounts() });
+  } catch (err) { next(err); }
+};
+
+// { id, role: 'student' | 'teacher', password?, class_ids? }
+export const handleCreateAccount = async (req, res, next) => {
+  try {
+    return res.status(201).json({ data: await createAccount(req.session.user, req.body ?? {}) });
+  } catch (err) { next(err); }
+};
+
 export const handleGetFaces = async (req, res, next) => {
   try {
     const { rows } = await pool.query(

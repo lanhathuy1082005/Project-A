@@ -30,8 +30,11 @@ export const upsertClassSlot = async (client, {
     [key, courseId, day_of_week, start_time, end_time, teacher_id ?? null],
   );
   const timetableId = rows[0].id;
+  // Students the admin created and enrolled stay (they are not in the directory).
   await client.query(
-    'DELETE FROM timetable_user WHERE timetable_id = $1 AND NOT (user_id = ANY($2::varchar[]))',
+    `DELETE FROM timetable_user tu
+      WHERE tu.timetable_id = $1 AND NOT (tu.user_id = ANY($2::varchar[]))
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = tu.user_id AND u.created_by IS NOT NULL)`,
     [timetableId, student_ids],
   );
   await client.query(
