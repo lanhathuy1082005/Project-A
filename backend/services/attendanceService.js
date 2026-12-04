@@ -1,17 +1,19 @@
 // Class attendance at the kiosk, in two steps: the person says who they are, then
 // their face is checked against that one account (1:1, never a search of everyone).
 //
-//   1. Who: the app shows a personal check-in code (PASS:<token>, from
-//      createCheckInPass) that the kiosk camera reads, or the person types their id.
-//      claimAtKiosk checks there is a class open for them and returns a liveness
-//      challenge (faceChallenge.js).
+//   1. Who: the kiosk screen shows a code (KIOSK:<random>, kioskDisplay) that the
+//      person scans with the logged-in app (scanKioskCode), or they type their id at
+//      the kiosk (claimAtKiosk). Either checks there is a class open for them and
+//      holds a claim with a liveness challenge (faceChallenge.js); the kiosk picks
+//      an app claim up on its next poll.
 //   2. Face: verifyAtKiosk sends the challenge frames and the person's registered
 //      face to the face service; on a match it writes the `attendance` row there and
 //      then (one per person, class and date). Up to MAX_ATTEMPTS tries per claim.
 //
 // Window (lab time): ATTENDANCE_OPEN_BEFORE_MIN (10) minutes before the class
 // starts until ATTENDANCE_OPEN_AFTER_MIN (20) minutes after it starts.
-// Codes: random 32 bytes, only their SHA-256 stored, ATTENDANCE_TOKEN_SECONDS (60), single use.
+// Kiosk codes: random 24 bytes, in memory, new every KIOSK_CODE_SECONDS (20) and as
+// soon as one is scanned; a code that just changed still works for 5 s.
 // Alerts to admins: 3+ failed face checks in a row within 10 minutes (once per
 // streak), and every anti-spoofing hit.
 import crypto from 'crypto';
@@ -29,14 +31,14 @@ const minutes = (name, fallback) => {
 };
 const openBefore = () => minutes('ATTENDANCE_OPEN_BEFORE_MIN', 10);
 const openAfter = () => minutes('ATTENDANCE_OPEN_AFTER_MIN', 20);
-const tokenSeconds = () => minutes('ATTENDANCE_TOKEN_SECONDS', 60) || 60;
+const codeSeconds = () => minutes('KIOSK_CODE_SECONDS', 20) || 20;
 const FAIL_STREAK = 3;
 const FAIL_WINDOW_MIN = 10;
-const PASS_PATTERN = /^PASS:([A-Za-z0-9_-]{43})$/;
+const KIOSK_PATTERN = /^KIOSK:([A-Za-z0-9_-]{32})$/;
+const CODE_GRACE_MS = 5000;
+const DISPLAY_IDLE_MS = 10 * 60 * 1000;
 const CLAIM_SECONDS = 120;
 export const MAX_ATTEMPTS = 3;
-
-const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
 
 // The class slot (if any) whose check-in window is open now for this person,
 // as a student enrolled in it or as its teacher.
@@ -113,30 +115,43 @@ const sessionInfo = (session) => ({
   start_time: String(session.start_time).slice(0, 5),
 });
 
-// ── App: the personal check-in code ─────────────────────────────────────────
-// Only for someone with a class open now, not yet checked in, with a registered face.
-export const createCheckInPass = async (user) => {
-  const session = await findOpenSession(pool, user.id);
-  if (!session) throw new AppError('No class check-in is open for you right now.', 409, 'no_class');
-  if (await alreadyCheckedIn(pool, user.id, session))
-    throw new AppError(`You are already checked in to ${session.course_name}.`, 409, 'already');
-  if (!(await getUserFace(user.id)))
-    throw new AppError('Register your face at the lab first (face registration page).', 409, 'no_face');
+// ── Claims: who is at the kiosk now ──────────────────────────────────────────
+const claims = new Map(); // claim_id -> { userId, session, fileName, attempts, expiresAt, challenge }
 
-  const token = crypto.randomBytes(32).toString('base64url');
-  const { rows } = await pool.query(
-    `INSERT INTO attendance_tokens (token_hash, user_id, timetable_id, session_date, expires_at)
-     VALUES ($1, $2, $3, $4, NOW() + make_interval(secs => $5))
-     RETURNING expires_at`,
-    [sha256(token), user.id, session.timetable_id, session.session_date, tokenSeconds()],
-  );
-  return { qr: `PASS:${token}`, expires_at: rows[0].expires_at, ...sessionInfo(session) };
+const pruneClaims = () => {
+  const now = Date.now();
+  for (const [id, claim] of claims) if (claim.expiresAt <= now) claims.delete(id);
 };
 
-// App: is the person checked in to the class open now? (polled while the code shows)
+const NO_FACE = 'No face is registered for this account. Register at the face registration page first.';
+
+const claimView = (claimId, claim) => ({
+  status: 'claimed', claim_id: claimId, user_id: claim.userId, ...sessionInfo(claim.session),
+  attempts_left: MAX_ATTEMPTS - claim.attempts, challenge: claim.challenge,
+});
+
+// The person is at a kiosk: 'already', or a claim (CLAIM_SECONDS) with its first challenge.
+const startClaim = async (userId, session) => {
+  const face = await getUserFace(userId);
+  if (!face) throw new AppError(NO_FACE, 404, 'no_face');
+  if (await alreadyCheckedIn(pool, userId, session))
+    return { status: 'already', user_id: userId, ...sessionInfo(session), message: 'Already checked in.' };
+  for (const [id, claim] of claims) if (claim.userId === userId) claims.delete(id); // one at a time
+  const claimId = crypto.randomUUID();
+  const claim = {
+    userId, session, fileName: face.fileName, attempts: 0,
+    expiresAt: Date.now() + CLAIM_SECONDS * 1000, challenge: createChallenge(),
+  };
+  claims.set(claimId, claim);
+  return claimView(claimId, claim);
+};
+
+// App: the class open now, whether the person is checked in, and whether a check-in
+// is in progress at a kiosk (polled after scanning the kiosk's code).
 export const currentCheckIn = async (user) => {
+  pruneClaims();
   const session = await findOpenSession(pool, user.id);
-  if (!session) return { open: false, checked_in: false };
+  if (!session) return { open: false, checked_in: false, at_kiosk: false };
   const { rows } = await pool.query(
     `SELECT checked_in_at FROM attendance WHERE user_id = $1 AND timetable_id = $2 AND session_date = $3`,
     [user.id, session.timetable_id, session.session_date],
@@ -144,70 +159,98 @@ export const currentCheckIn = async (user) => {
   return {
     open: true, ...sessionInfo(session),
     checked_in: Boolean(rows[0]), checked_in_at: rows[0]?.checked_in_at ?? null,
+    at_kiosk: [...claims.values()].some((claim) => claim.userId === user.id),
   };
 };
 
-// ── Kiosk step 1: who is checking in? ────────────────────────────────────────
-const claims = new Map(); // claim_id -> { userId, session, fileName, tokenId, attempts, expiresAt }
+// ── Kiosk step 1a: the code on the kiosk screen, scanned by the app ──────────
+// Each kiosk screen polls kioskDisplay about once a second. It shows the current
+// code, and gets the claim once a logged-in app has scanned that code.
+const displays = new Map(); // display_id -> { code, codeExpiresAt, previous, previousUntil, claimId, seenAt }
 
-const pruneClaims = () => {
+const newCode = (display, { keepPrevious }) => {
   const now = Date.now();
-  for (const [id, claim] of claims) if (claim.expiresAt <= now) claims.delete(id);
+  display.previous = keepPrevious ? display.code : null;
+  display.previousUntil = now + CODE_GRACE_MS;
+  display.code = crypto.randomBytes(24).toString('base64url');
+  display.codeExpiresAt = now + codeSeconds() * 1000;
 };
 
-const NO_FACE = 'No face is registered for this id. Register at the face registration page first.';
+const liveClaim = (display) => {
+  const claim = display.claimId ? claims.get(display.claimId) : undefined;
+  if (!claim) display.claimId = null;
+  return claim;
+};
 
-// { qr_text: 'PASS:...' } from the app, or { user_id } typed on the kiosk.
-// -> { status: 'claimed', claim_id, user_id, course_name, start_time, challenge } or
-//    { status: 'already', user_id, course_name } (nothing to do).
-export const claimAtKiosk = async ({ qr_text, user_id } = {}) => {
+// Kiosk: { display_id? } -> { display_id, code: 'KIOSK:...', expires_at, claim: null | claimed }
+export const kioskDisplay = ({ display_id } = {}) => {
   pruneClaims();
-  let userId;
-  let session;
-  let tokenId = null;
-  if (typeof qr_text === 'string' && qr_text.trim()) {
-    const match = PASS_PATTERN.exec(qr_text.trim());
-    if (!match) throw new AppError('That is not a check-in code. Open Check in in the app.', 400, 'bad_code');
-    const { rows } = await pool.query(
-      `SELECT t.id, t.user_id, t.timetable_id, t.session_date, t.used_at, (t.expires_at <= NOW()) AS expired,
-              tt.start_time, c.name AS course_name
-         FROM attendance_tokens t
-         JOIN timetable tt ON tt.id = t.timetable_id
-         JOIN courses c ON c.id = tt.course_id
-        WHERE t.token_hash = $1`,
-      [sha256(match[1])],
-    );
-    const token = rows[0];
-    if (!token) throw new AppError('This check-in code is not valid.', 404, 'bad_code');
-    if (token.used_at) throw new AppError('This check-in code was already used.', 409, 'used');
-    if (token.expired) throw new AppError('This check-in code has expired. Make a new one in the app.', 410, 'expired');
-    userId = token.user_id;
-    session = token;
-    tokenId = token.id;
-  } else if (typeof user_id === 'string' && user_id.trim()) {
-    userId = user_id.trim();
-    session = await findOpenSession(pool, userId);
-    if (!(await getUserFace(userId))) throw new AppError(NO_FACE, 404, 'no_face');
-    if (!session) throw new AppError('No class check-in is open for this id right now.', 409, 'no_class');
-  } else {
-    throw new AppError('Show your check-in code or type your id.', 400);
+  const now = Date.now();
+  for (const [id, display] of displays) if (display.seenAt < now - DISPLAY_IDLE_MS) displays.delete(id);
+  let id = typeof display_id === 'string' ? display_id : '';
+  let display = displays.get(id);
+  if (!display) {
+    id = crypto.randomUUID();
+    display = { claimId: null };
+    newCode(display, { keepPrevious: false });
+    displays.set(id, display);
   }
-
-  const face = await getUserFace(userId);
-  if (!face) throw new AppError(NO_FACE, 404, 'no_face');
-  if (await alreadyCheckedIn(pool, userId, session))
-    return { status: 'already', user_id: userId, ...sessionInfo(session), message: 'Already checked in.' };
-
-  const claimId = crypto.randomUUID();
-  claims.set(claimId, {
-    userId, session, fileName: face.fileName, tokenId, attempts: 0,
-    expiresAt: Date.now() + CLAIM_SECONDS * 1000,
-  });
+  display.seenAt = now;
+  if (display.codeExpiresAt <= now) newCode(display, { keepPrevious: true });
+  const claim = liveClaim(display);
   return {
-    status: 'claimed', claim_id: claimId, user_id: userId, ...sessionInfo(session),
-    attempts_left: MAX_ATTEMPTS, challenge: createChallenge(),
+    display_id: id, code: `KIOSK:${display.code}`, expires_at: new Date(display.codeExpiresAt).toISOString(),
+    claim: claim ? claimView(display.claimId, claim) : null,
   };
 };
+
+const BUSY = 'Someone is checking in at this kiosk. Wait a moment and scan again.';
+
+// App: the logged-in person scanned a kiosk's code.
+// -> { status: 'claimed' | 'already', course_name, start_time, message }
+export const scanKioskCode = async (user, { code } = {}) => {
+  pruneClaims();
+  const match = typeof code === 'string' ? KIOSK_PATTERN.exec(code.trim()) : null;
+  if (!match) throw new AppError('That is not a kiosk check-in code. Scan the code on the kiosk screen.', 400, 'bad_code');
+  const now = Date.now();
+  const display = [...displays.values()].find((d) =>
+    (d.code === match[1] && d.codeExpiresAt + CODE_GRACE_MS > now)
+    || (d.previous === match[1] && d.previousUntil > now));
+  if (!display) throw new AppError('That code has changed. Scan the code on the kiosk screen again.', 410, 'expired');
+  if (liveClaim(display)) throw new AppError(BUSY, 409, 'busy');
+
+  const session = await findOpenSession(pool, user.id);
+  if (!session) throw new AppError('No class check-in is open for you right now.', 409, 'no_class');
+  const result = await startClaim(user.id, session);
+  if (result.status === 'already') return { status: 'already', ...sessionInfo(session), message: result.message };
+  if (liveClaim(display)) { // someone else scanned it while this one was being looked up
+    claims.delete(result.claim_id);
+    throw new AppError(BUSY, 409, 'busy');
+  }
+  display.claimId = result.claim_id;
+  newCode(display, { keepPrevious: false }); // a scanned code is used up
+  return {
+    status: 'claimed', ...sessionInfo(session),
+    message: 'Now look at the kiosk camera, take off glasses and follow the arrows.',
+  };
+};
+
+// ── Kiosk step 1b: no phone, the person types their id ───────────────────────
+// { user_id } -> claimed (as kioskDisplay's claim) or { status: 'already', ... }
+export const claimAtKiosk = async ({ user_id } = {}) => {
+  pruneClaims();
+  if (typeof user_id !== 'string' || !user_id.trim()) throw new AppError('Type your student or teacher id.', 400);
+  const userId = user_id.trim();
+  if (!(await getUserFace(userId))) throw new AppError(NO_FACE, 404, 'no_face');
+  const session = await findOpenSession(pool, userId);
+  if (!session) throw new AppError('No class check-in is open for this id right now.', 409, 'no_class');
+  return startClaim(userId, session);
+};
+
+// Kiosk: Cancel / "Not me" drops the claim, so the kiosk is free again.
+export const cancelAtKiosk = ({ claim_id } = {}) => ({
+  cancelled: typeof claim_id === 'string' && claims.delete(claim_id),
+});
 
 // ── Kiosk step 2: is it really them? ─────────────────────────────────────────
 // { claim_id, challenge_id, frames } ->
@@ -227,6 +270,7 @@ export const verifyAtKiosk = async ({ claim_id, challenge_id, frames } = {}) => 
     claim.attempts += 1;
     const attemptsLeft = MAX_ATTEMPTS - claim.attempts;
     if (attemptsLeft <= 0) claims.delete(claim_id);
+    else claim.expiresAt = Date.now() + CLAIM_SECONDS * 1000; // time for the next try
     return {
       ...body, user_id: claim.userId, attempts_left: Math.max(0, attemptsLeft),
       ...(attemptsLeft > 0 ? { challenge: createChallenge() } : {}),
@@ -256,8 +300,6 @@ export const verifyAtKiosk = async ({ claim_id, challenge_id, frames } = {}) => 
   try {
     await client.query('BEGIN');
     await recordEvent(client, 'identified', claim.userId);
-    if (claim.tokenId)
-      await client.query('UPDATE attendance_tokens SET used_at = NOW() WHERE id = $1 AND used_at IS NULL', [claim.tokenId]);
     const { rows } = await client.query(
       `INSERT INTO attendance (user_id, timetable_id, session_date, kiosk_at)
        VALUES ($1, $2, $3, NOW())
@@ -287,7 +329,8 @@ export const verifyAtKiosk = async ({ claim_id, challenge_id, frames } = {}) => 
   }
 };
 
-// Old codes are useless after a minute; keep a day for debugging. Startup.
+// attendance_tokens held the earlier phone-shown codes; nothing new is written there.
+// Startup clears what is left.
 export const pruneAttendanceTokens = async () => {
   const { rowCount } = await pool.query(
     "DELETE FROM attendance_tokens WHERE expires_at < NOW() - INTERVAL '1 day'",

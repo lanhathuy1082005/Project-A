@@ -42,19 +42,24 @@ const q = (sql, params) => app.pool.query(sql, params).then((r) => r.rows);
 const matches = (yes) => {
   model.faceVerify = () => ({ match: yes, distance: yes ? 0.2 : 0.7, threshold: 0.5 });
 };
-const pass = (who) => app.request('POST', '/api/attendance/pass', null, cookies[who]);
 const current = async (who) => (await app.request('GET', '/api/attendance/current', null, cookies[who])).body.data;
+// The kiosk screen's poll: its code, and the claim once someone has scanned it.
+const display = async (id, headers = KIOSK) =>
+  (await app.request('POST', '/api/kiosk/display', id ? { display_id: id } : {}, null, headers)).body.data;
+const scan = (who, code) => app.request('POST', '/api/attendance/scan', { code }, cookies[who]);
 const claim = (body, headers = KIOSK) => app.request('POST', '/api/kiosk/claim', body, null, headers);
+const cancel = (claimId) => app.request('POST', '/api/kiosk/cancel', { claim_id: claimId }, null, KIOSK);
 const verify = (claimed, headers = KIOSK, challenge = claimed.challenge) => app.request('POST', '/api/kiosk/verify',
   { claim_id: claimed.claim_id, challenge_id: challenge.challenge_id, frames: challenge.poses.map(() => FRAME) },
   null, headers);
-// The whole kiosk flow for `who`: app code -> kiosk claim -> face check.
-const checkInByCode = async (who) => {
-  const code = await pass(who);
-  assert.equal(code.status, 201, JSON.stringify(code.body));
-  const claimed = await claim({ qr_text: code.body.data.qr });
-  assert.equal(claimed.status, 200, JSON.stringify(claimed.body));
-  return { code: code.body.data, claimed: claimed.body.data, result: (await verify(claimed.body.data)).body.data };
+// The whole flow for `who`: the app scans the kiosk's code -> the kiosk picks the claim up -> face check.
+const checkInByScan = async (who) => {
+  const screen = await display();
+  const scanned = await scan(who, screen.code);
+  assert.equal(scanned.status, 200, JSON.stringify(scanned.body));
+  const { claim: claimed } = await display(screen.display_id);
+  assert.ok(claimed, 'the kiosk picks the claim up');
+  return { screen, scanned: scanned.body.data, claimed, result: (await verify(claimed)).body.data };
 };
 
 // A class slot (course 1) starting `offset` minutes from now in lab time, with s2
@@ -74,34 +79,59 @@ const slotStartingIn = async (offset) => {
   return id;
 };
 
-describe('app check-in code', () => {
-  test('only when a class is open, not yet checked in, with a registered face', async (t) => {
-    if (!(await slotStartingIn(90))) return t.skip('near midnight in lab time');
-    const closed = await pass('s2');
-    assert.deepEqual([closed.status, closed.body.code], [409, 'no_class']);
-    assert.equal((await q('SELECT COUNT(*)::int n FROM attendance_tokens'))[0].n, 0);
-    assert.deepEqual(await current('s2'), { open: false, checked_in: false });
-    assert.equal((await app.request('POST', '/api/attendance/pass')).status, 401);
+describe('kiosk screen code, scanned by the app', () => {
+  test('the kiosk shows a random code, the same until it changes (about 20 s)', async () => {
+    const first = await display();
+    assert.match(first.code, /^KIOSK:[A-Za-z0-9_-]{32}$/);
+    assert.equal(first.claim, null);
+    const seconds = (new Date(first.expires_at) - Date.now()) / 1000;
+    assert.ok(seconds > 15 && seconds <= 21, `changes in ~20 s, got ${seconds}`);
+    const again = await display(first.display_id);
+    assert.deepEqual([again.display_id, again.code], [first.display_id, first.code]);
+    assert.notEqual((await display()).code, first.code, 'each kiosk screen has its own code');
+    assert.equal((await app.request('POST', '/api/kiosk/display', {})).status, 401);
   });
 
-  test('the code carries only a random token; the server keeps its hash; 60 s', async (t) => {
-    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    const res = await pass('s2');
-    assert.equal(res.status, 201);
-    const { qr, expires_at: expires } = res.body.data;
-    assert.match(qr, /^PASS:[A-Za-z0-9_-]{43}$/);
-    const [row] = await q('SELECT token_hash, user_id FROM attendance_tokens');
-    assert.equal(row.token_hash, crypto.createHash('sha256').update(qr.slice(5)).digest('hex'));
-    assert.equal(row.user_id, 's2');
-    const seconds = (new Date(expires) - Date.now()) / 1000;
-    assert.ok(seconds > 50 && seconds <= 61, `expires in ~60 s, got ${seconds}`);
+  test('scanning needs a login, an open class and a registered face', async (t) => {
+    if (!(await slotStartingIn(90))) return t.skip('near midnight in lab time');
+    const { code } = await display();
+    assert.equal((await app.request('POST', '/api/attendance/scan', { code })).status, 401);
+    const closed = await scan('s2', code);
+    assert.deepEqual([closed.status, closed.body.code], [409, 'no_class']);
+    assert.deepEqual(await current('s2'), { open: false, checked_in: false, at_kiosk: false });
   });
 
   test('no registered face: told to register first', async (t) => {
     if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
     await q("DELETE FROM user_faces WHERE user_id = 's2'");
-    const res = await pass('s2');
-    assert.deepEqual([res.status, res.body.code], [409, 'no_face']);
+    const res = await scan('s2', (await display()).code);
+    assert.deepEqual([res.status, res.body.code], [404, 'no_face']);
+  });
+
+  test('bad codes, unknown codes and a code already scanned are refused', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    const screen = await display();
+    assert.deepEqual([(await scan('s2', 'i:12')).body.code], ['bad_code']);
+    const unknown = await scan('s2', `KIOSK:${crypto.randomBytes(24).toString('base64url')}`);
+    assert.deepEqual([unknown.status, unknown.body.code], [410, 'expired']);
+    assert.equal((await scan('s2', screen.code)).status, 200);
+    const reused = await scan('t1', screen.code);
+    assert.deepEqual([reused.status, reused.body.code], [410, 'expired'], 'a scanned code is used up');
+  });
+
+  test('a code that has just changed still works for a few seconds', async (t) => {
+    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
+    process.env.KIOSK_CODE_SECONDS = '0.001';
+    try {
+      const old = await display();
+      await new Promise((r) => setTimeout(r, 10));
+      const fresh = await display(old.display_id);
+      assert.notEqual(fresh.code, old.code, 'changed');
+      assert.equal((await scan('s2', old.code)).status, 200);
+      assert.ok((await display(old.display_id)).claim);
+    } finally {
+      delete process.env.KIOSK_CODE_SECONDS;
+    }
   });
 });
 
@@ -109,25 +139,32 @@ describe('check-in window (10 min before to 20 min after the start)', () => {
   for (const [offset, open] of [[5, true], [-15, true], [15, false], [-25, false]]) {
     test(`a class starting ${offset > 0 ? `in ${offset}` : `${-offset} min ago`}: ${open ? 'open' : 'closed'}`, async (t) => {
       if (!(await slotStartingIn(offset))) return t.skip('near midnight in lab time');
-      assert.equal((await pass('s2')).status, open ? 201 : 409);
+      assert.equal((await scan('s2', (await display()).code)).status, open ? 200 : 409);
       assert.equal((await claim({ user_id: 's2' })).status, open ? 200 : 409);
     });
   }
 });
 
 describe('kiosk: who, then face', () => {
-  test('claim and verify need the kiosk key', async () => {
+  test('the kiosk calls need the kiosk key', async () => {
     assert.equal((await claim({ user_id: 's2' }, {})).status, 401);
     assert.equal((await claim({ user_id: 's2' }, { 'X-Kiosk-Key': 'wrong' })).status, 401);
     assert.equal((await app.request('POST', '/api/kiosk/verify', {})).status, 401);
+    assert.equal((await app.request('POST', '/api/kiosk/cancel', {})).status, 401);
   });
 
-  test('app code: the face is checked against that account only, then attendance is recorded', async (t) => {
+  test('app scan: the face is checked against that account only, then attendance is recorded', async (t) => {
     const slot = await slotStartingIn(0);
     if (!slot) return t.skip('near midnight in lab time');
-    const { claimed, result } = await checkInByCode('s2');
+    const screen = await display();
+    const scanned = (await scan('s2', screen.code)).body.data;
+    assert.deepEqual([scanned.status, scanned.course_name], ['claimed', 'Embedded']);
+    assert.equal((await current('s2')).at_kiosk, true, 'the app knows it is waiting for the kiosk');
+    const { claim: claimed, code } = await display(screen.display_id);
+    assert.notEqual(code, screen.code, 'the kiosk shows a new code');
     assert.deepEqual([claimed.status, claimed.user_id, claimed.attempts_left], ['claimed', 's2', 3]);
     assert.deepEqual([...claimed.challenge.poses].sort(), ['left', 'right', 'straight']);
+    const result = (await verify(claimed)).body.data;
     assert.equal(model.lastBody.reference_file, FILES.s2, '1:1 with s2\'s face');
     assert.equal(model.lastBody.frames.length, 3);
     assert.equal(result.status, 'ok', JSON.stringify(result));
@@ -136,7 +173,9 @@ describe('kiosk: who, then face', () => {
     assert.equal(row.timetable_id, slot);
     assert.ok(row.session_date && row.kiosk_at);
     assert.equal((await q("SELECT COUNT(*)::int n FROM notifications WHERE user_id = 's2' AND type = 'attendance_recorded'"))[0].n, 1);
-    assert.equal((await current('s2')).checked_in, true, 'the app sees it');
+    const after = await current('s2');
+    assert.deepEqual([after.checked_in, after.at_kiosk], [true, false], 'the app sees it');
+    assert.equal((await display(screen.display_id)).claim, null, 'the kiosk is free again');
   });
 
   test('typed id works the same way', async (t) => {
@@ -148,7 +187,7 @@ describe('kiosk: who, then face', () => {
 
   test("the class's teacher can check in too", async (t) => {
     if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    const { result } = await checkInByCode('t1');
+    const { result } = await checkInByScan('t1');
     assert.equal(result.status, 'ok');
   });
 
@@ -160,36 +199,30 @@ describe('kiosk: who, then face', () => {
     assert.equal((await claim({})).status, 400);
   });
 
-  test('bad, used and expired codes are refused', async (t) => {
+  test('while someone is at the kiosk, another scan is told to wait; "Not me" frees it', async (t) => {
     if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    assert.equal((await claim({ qr_text: 'i:12' })).status, 400);
-    assert.equal((await claim({ qr_text: `PASS:${crypto.randomBytes(32).toString('base64url')}` })).status, 404);
-    const { code } = await checkInByCode('s2');
-    assert.deepEqual([(await claim({ qr_text: code.qr })).body.code], ['used']);
-    await q('DELETE FROM attendance');
-    const fresh = (await pass('s2')).body.data;
-    await q("UPDATE attendance_tokens SET expires_at = NOW() - INTERVAL '1 second' WHERE used_at IS NULL");
-    assert.equal((await claim({ qr_text: fresh.qr })).status, 410);
-  });
-
-  test('a code is only used up by a successful face check', async (t) => {
-    if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    const code = (await pass('s2')).body.data;
-    matches(false);
-    await verify((await claim({ qr_text: code.qr })).body.data);
-    assert.equal((await q('SELECT used_at FROM attendance_tokens'))[0].used_at, null);
-    matches(true);
-    assert.equal((await verify((await claim({ qr_text: code.qr })).body.data)).body.data.status, 'ok');
-    assert.ok((await q('SELECT used_at FROM attendance_tokens'))[0].used_at);
+    const screen = await display();
+    await scan('s2', screen.code);
+    const { claim: claimed, code } = await display(screen.display_id);
+    const busy = await scan('t1', code);
+    assert.deepEqual([busy.status, busy.body.code], [409, 'busy']);
+    assert.deepEqual((await cancel(claimed.claim_id)).body.data, { cancelled: true });
+    assert.equal((await display(screen.display_id)).claim, null);
+    assert.equal((await current('s2')).at_kiosk, false);
+    const t1 = await scan('t1', code);
+    assert.equal(t1.status, 200, JSON.stringify(t1.body));
+    assert.equal((await display(screen.display_id)).claim.user_id, 't1');
+    const gone = await verify(claimed);
+    assert.deepEqual([gone.status, gone.body.code], [400, 'claim_expired'], 'a cancelled claim cannot be used');
   });
 
   test('one check-in per person per class session', async (t) => {
     if (!(await slotStartingIn(0))) return t.skip('near midnight in lab time');
-    await checkInByCode('s2');
+    await checkInByScan('s2');
     const again = await claim({ user_id: 's2' });
     assert.deepEqual([again.body.data.status, again.body.data.message], ['already', 'Already checked in.']);
-    const code = await pass('s2');
-    assert.deepEqual([code.status, code.body.code], [409, 'already']);
+    const scanned = await scan('s2', (await display()).code);
+    assert.deepEqual([scanned.status, scanned.body.data.status], [200, 'already']);
     assert.equal((await q('SELECT COUNT(*)::int n FROM attendance'))[0].n, 1);
   });
 });

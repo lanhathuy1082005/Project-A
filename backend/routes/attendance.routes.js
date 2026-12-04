@@ -3,7 +3,7 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { requireRoles } from '../middleware/auth.js';
 import { requireKioskKey } from '../middleware/kioskKey.js';
 import {
-  claimAtKiosk, createCheckInPass, currentCheckIn, verifyAtKiosk,
+  cancelAtKiosk, claimAtKiosk, currentCheckIn, kioskDisplay, scanKioskCode, verifyAtKiosk,
 } from '../services/attendanceService.js';
 import { createChallenge } from '../services/faceChallenge.js';
 
@@ -32,11 +32,31 @@ kioskRouter.get('/ping', requireKioskKey, (_req, res) => res.json({ ok: true }))
 // -> { challenge_id, poses: e.g. ['left', 'straight', 'right'], expires_in, yaw_flip }
 kioskRouter.post('/challenge', kioskLimiter, requireKioskKey, (_req, res) => res.json({ data: createChallenge() }));
 
-// Step 1, who: { qr_text: 'PASS:<token>' } read from the app, or { user_id } typed.
+// The kiosk screen polls this about once a second: { display_id? } ->
+//   { display_id, code: 'KIOSK:...' (shown as a QR for the app to scan), expires_at,
+//     claim: null | { claim_id, user_id, course_name, challenge, attempts_left } once scanned }
+const displayLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 300,
+  keyGenerator: (req) => `kiosk-display:${ipKeyGenerator(req.ip)}`,
+  message: { message: 'Too many requests.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+kioskRouter.post('/display', displayLimiter, requireKioskKey, (req, res) => {
+  res.json({ data: kioskDisplay(req.body ?? {}) });
+});
+
+// Step 1 without a phone: { user_id } typed at the kiosk.
 //   -> { status: 'claimed', claim_id, user_id, course_name, challenge, attempts_left } | { status: 'already', ... }
 kioskRouter.post('/claim', kioskLimiter, requireKioskKey, wrap(async (req, res) => {
   res.json({ data: await claimAtKiosk(req.body ?? {}) });
 }));
+
+// Cancel / "Not me": { claim_id } -> { cancelled }
+kioskRouter.post('/cancel', kioskLimiter, requireKioskKey, (req, res) => {
+  res.json({ data: cancelAtKiosk(req.body ?? {}) });
+});
 
 // Step 2, face: { claim_id, challenge_id, frames: [one image per pose] }
 //   -> { status: 'ok' | 'already' | 'rejected' | 'no_match', message, attempts_left?, challenge? }
@@ -48,12 +68,14 @@ kioskRouter.post('/verify', kioskLimiter, requireKioskKey, wrap(async (req, res)
 export const attendanceRouter = express.Router();
 const borrower = requireRoles('student', 'teacher');
 
-// A personal check-in code to show the kiosk: { qr: 'PASS:<token>', expires_at, course_name }
-attendanceRouter.post('/pass', borrower, wrap(async (req, res) => {
-  res.status(201).json({ data: await createCheckInPass(req.session.user) });
+// The person scanned the kiosk screen's code: { code: 'KIOSK:...' } ->
+//   { status: 'claimed' | 'already', course_name, start_time, message }
+attendanceRouter.post('/scan', borrower, wrap(async (req, res) => {
+  res.json({ data: await scanKioskCode(req.session.user, req.body ?? {}) });
 }));
 
-// The class open now and whether the person is checked in (polled while the code shows).
+// The class open now, whether the person is checked in, and whether a check-in is
+// in progress at a kiosk (polled after scanning).
 attendanceRouter.get('/current', borrower, wrap(async (req, res) => {
   res.json({ data: await currentCheckIn(req.session.user) });
 }));
