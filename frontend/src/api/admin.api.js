@@ -121,6 +121,9 @@ export const requestAttachmentUrl = (id) => `${BASE}/api/requests/${id}/attachme
 
 // Registered faces
 export const getFacesApi = () => client.get('/api/admin/faces')
+// Accounts: directory people plus admin-made students and teachers
+export const getAccountsApi = () => client.get('/api/admin/accounts')
+export const createAccountApi = (data) => client.post('/api/admin/accounts', data)
 export const clearFaceApi = (userId) => client.delete(`/api/admin/users/${encodeURIComponent(userId)}/face`)
 export const faceImageUrl = (userId) => `${BASE}/api/admin/users/${encodeURIComponent(userId)}/face`
 

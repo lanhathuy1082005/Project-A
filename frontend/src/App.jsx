@@ -22,6 +22,7 @@ import VerificationPanel from './pages/admin/VerificationPanel.jsx'
 import Requests        from './pages/admin/Requests.jsx'
 import QrTokens        from './pages/admin/QrTokens.jsx'
 import Faces           from './pages/admin/Faces.jsx'
+import Accounts        from './pages/admin/Accounts.jsx'
 import Notifications   from './pages/admin/Notifications.jsx'
 
 function App() {
@@ -78,6 +79,9 @@ function App() {
             } />
             <Route path="/admin/qr-tokens" element={
               <ProtectedRoute allowedRoles={['admin']}><QrTokens /></ProtectedRoute>
+            } />
+            <Route path="/admin/accounts" element={
+              <ProtectedRoute allowedRoles={['admin']}><Accounts /></ProtectedRoute>
             } />
             <Route path="/admin/faces" element={
               <ProtectedRoute allowedRoles={['admin']}><Faces /></ProtectedRoute>

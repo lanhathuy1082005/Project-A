@@ -3,7 +3,7 @@ import { NavLink, useNavigate, useLocation }  from 'react-router-dom'
 import { AuthContext }                        from '../context/AuthContext.jsx'
 import { logoutApi }                          from '../api/auth.api.js'
 import { getUnreadCountApi }                  from '../api/admin.api.js'
-import { TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp } from 'react-icons/tb'
+import { TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp, TbUserPlus } from 'react-icons/tb'
 import BrandMark, { BrandName } from './BrandMark.jsx'
 import { PiHouseFill }                        from 'react-icons/pi'
 import { FiChevronRight, FiChevronLeft, FiUser } from 'react-icons/fi'
@@ -58,6 +58,7 @@ export default function Navbar() {
           { to: '/admin/returns',      label: 'Returns',      icon: <TbArrowBackUp size={20} />,     end: false },
           { to: '/admin/requests',     label: 'Requests',     icon: <TbFileCheck size={20} />,       end: false },
           { to: '/admin/qr-tokens',    label: 'QR stickers',  icon: <TbQrcode size={20} />,          end: false },
+          { to: '/admin/accounts',     label: 'Accounts',     icon: <TbUserPlus size={20} />,        end: false },
           { to: '/admin/faces',        label: 'Faces',        icon: <TbFaceId size={20} />,          end: false },
           { to: '/admin/notifications', label: unread > 0 ? `Notifications (${unread})` : 'Notifications', icon: <TbBell size={20} />, end: false, badge: unread },
           { to: '/admin/checklist',    label: 'Checklist',    icon: <TbChecklist size={20} />,      end: false },
