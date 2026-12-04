@@ -15,8 +15,8 @@
 - Kiosk (Phase 4): `KIOSK_KEY` entered once per tablet; no PIN, no login on the tablet.
   Registration (`/face/register`) for any directory student/teacher, never overwrites
   (admin clears via `DELETE /api/admin/users/:id/face`); creates the account with no
-  password yet (first login sets it). Attendance (`/kiosk`): who first (app code
-  `PASS:<token>`, 60 s, hashed, single use; or typed id), then face 1:1 against that
+  password yet (first login sets it). Attendance (`/kiosk`): who first (app scans the
+  kiosk's QR, new every 20 s and after each scan; or typed id), then face 1:1 against that
   account (< 0.5), 3 tries; window 10 min before → 20 min after start; row written at
   the kiosk. Admin alerts: 3 failed face checks in a row (once per streak), every spoof.
 - Web dev server is https (mkcert) and proxies `/api`; leave `VITE_API_URL` empty.
