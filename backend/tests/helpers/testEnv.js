@@ -88,6 +88,12 @@ export const JPEG_B64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0
 
 // Mirrors scan_service.py. `weak` = boxes below the threshold; a low `confidence`
 // alone means every box is weak.
+// A preview return frame for a single item: saves the photo a return needs (the
+// item model's answer does not matter for that).
+export const returnPhoto = (app, cookie, reservationId, qrText) =>
+  app.request('POST', '/api/reservations/scan-frame/single',
+    { purpose: 'return', reservation_id: reservationId, qr_text: qrText, image_b64: JPEG_B64 }, cookie);
+
 export const kitResult = (counts, {
   confidence = 0.95, threshold = 0.8, slots = 6, maxWeak = 2, weak,
 } = {}) => {
@@ -186,6 +192,7 @@ export const startApp = async (modelUrl) => {
   // Face images go to a throwaway folder, never the dev storage.
   process.env.FACE_STORAGE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-faces-'));
   process.env.REQUEST_FILES_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-requests-'));
+  process.env.RETURN_PHOTO_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'project-a-return-photos-'));
   process.env.SCAN_PREVIEW_TIMEOUT_MS = '300';
   process.env.SCAN_OFFICIAL_TIMEOUT_MS = '2000';
   process.env.SINGLE_SCAN_CONFIDENCE_THRESHOLD = '0.8';

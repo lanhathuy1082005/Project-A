@@ -14,6 +14,7 @@ import { pool }                                          from '../config/db.js';
 import { registerUnitQrToken, resolveReturn }            from '../services/ReservationService.js';
 import { getUserFace, deleteUserFaces }                  from '../services/faceStorage.js';
 import { listTeachers }                                  from '../services/people.js';
+import { readReturnPhoto }                               from '../services/returnPhotos.js';
 import { createAccount, listAccounts }                   from '../services/accountService.js';
 import { updateUnitAndNotify }                           from '../services/watchService.js';
 import fs                                                from 'fs';
@@ -259,6 +260,15 @@ export const handleGetPendingReturns = async (req, res, next) => {
   try {
     const result = await getPendingReturns(req.pagination);
     return res.json(result);
+  } catch (err) { next(err); }
+};
+
+// A photo taken while the borrower scanned the item to return it.
+export const handleGetReturnPhoto = async (req, res, next) => {
+  try {
+    const image = await readReturnPhoto(req.params.id);
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    return res.send(image);
   } catch (err) { next(err); }
 };
 

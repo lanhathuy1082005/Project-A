@@ -8,6 +8,7 @@ import { requireBorrowBasis }                     from './borrowRules.js';
 import { adminIds, formatLabTime, notify }        from './notifications.js';
 import { notifyWatchers }                         from './watchService.js';
 import { callKitModel, callSingleModel }          from './scanModelClient.js';
+import { hasReturnPhoto, saveReturnPhoto }        from './returnPhotos.js';
 import { evaluateSingle, isKitBorrowable,
          kitReturnFlag, singleReturnFlag }        from './scanRules.js';
 
@@ -184,6 +185,7 @@ export const verifyKitFrame = async (body, user_id) => {
   if (unit.kit_type_id === null)
     throw new AppError('This QR code identifies a single item, not a kit', 400);
   const persist = body.persist_scan === true;
+  if (purpose === 'return') await saveReturnPhoto(reservationId, body.image_b64, { official: persist });
 
   const result = await callKitModel(unit.slot_count, body.image_b64, { official: persist });
 
@@ -230,10 +232,11 @@ export const verifyKitFrame = async (body, user_id) => {
 };
 
 export const verifySingleFrame = async (body, user_id) => {
-  const { unit, purpose } = await loadScanTarget(body, user_id, 'single');
+  const { unit, purpose, reservationId } = await loadScanTarget(body, user_id, 'single');
   if (unit.kit_type_id !== null)
     throw new AppError('This QR code identifies a kit, not a single item', 400);
   const persist = body.persist_scan === true;
+  if (purpose === 'return') await saveReturnPhoto(reservationId, body.image_b64, { official: persist });
   const threshold = singleThreshold();
 
   const model = await callSingleModel(body.image_b64, { official: persist });
@@ -469,6 +472,9 @@ export const returnItem = async (
       throw new AppError('A single-item scan cannot be used to return a kit', 400);
     if (!isKit && kitScanId !== null)
       throw new AppError('A kit scan cannot be used to return a single item', 400);
+    // The admin checks the return from the photo taken while scanning it.
+    if (!(await hasReturnPhoto(client, reservation.id)))
+      throw new AppError('Scan the item first: the lab admin needs a photo of what you returned', 409);
 
     let returnFlag = 'scan_unavailable';
     let scanTable = null;

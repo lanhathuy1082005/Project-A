@@ -3,7 +3,8 @@
 ## Decisions
 - Loan record stays `reservations`; schema changes are new numbered migrations (`npm run migrate`).
 - Scanning: QR first for single items; kits picked from list (`KIT_QR_REQUIRED=false`),
-  kit returns by contents only; failed return scans never block (`return_flag`).
+  kit returns by contents only; failed return scans never block (`return_flag`), but a return
+  needs one photo: every return frame is saved first (`return_photos`), shown on Returns to check.
 - Directory (`mockDirectory.js`): users user1-5, teacher1-3 and classes, synced at start;
   admin Accounts page adds others (`users.created_by`, kept by sync and reset:demo).
   `npm run seed:demo [-- --starts-in N]` = class starting now, everyone checked out. Basis: own class
@@ -27,9 +28,8 @@
   units, QR links, labs, classes, admins, admin-made accounts); see `docs/DEMO_OVERVIEW.md`.
 
 ## Done
-- loan-scan-flow, phase1-4 branches (see git log); phase5-admin-demo (PR #4): admin web
-  pages, same-origin serving, set-ip, reset:demo, README startup steps; Project-B UI port
-  (phu1009/Project-B-Qualcomm-Lab dbeec05: branding, webcam QR, remember-login, History scope).
+- loan-scan-flow, phase1-4 (git log); phase5-admin-demo (PR #4): admin web, same-origin serving,
+  set-ip, reset:demo, README; Project-B UI port (phu1009/Project-B-Qualcomm-Lab dbeec05).
 - feature/face-liveness: liveness, 1:1 kiosk check-in, admin Accounts page, QR page Add unit for
   new items; docs/anti-spoofing-decisions.docx sections 8-9: face scan walkthrough, demo script.
 
@@ -37,4 +37,4 @@
 - Rehearse the demo script (docx section 9) with the phone and kiosk; one id per face.
 
 ## Open
-- Scan-the-kiosk check-in not yet tried on a real phone + kiosk. No delete-account endpoint.
+- Not yet tried on a real phone + kiosk: scan-the-kiosk check-in, return photos. No delete-account endpoint.

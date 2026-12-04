@@ -13,6 +13,7 @@ import {
   handleGetLogs,
   handleGetLabs, handleGetCourses,
   handleGetLabChecklist,
+  handleGetReturnPhoto,
   handleGetFeedback,
 } from '../controllers/AdminController.js';
 
@@ -56,6 +57,7 @@ router.get('/reservations/:id',       admin,           handleGetReservationDetai
 
 // Verification Panel
 router.get('/pending-returns',        admin, paginate, handleGetPendingReturns);
+router.get('/return-photos/:id',      admin,           handleGetReturnPhoto);
 router.patch('/reservations/:id/verify',  admin,       handleVerifyReturn);
 router.patch('/reservations/:id/report',  admin,       handleReportIssue);
 

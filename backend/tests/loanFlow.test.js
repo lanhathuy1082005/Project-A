@@ -1,8 +1,9 @@
 import { test, before, after, beforeEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
   createTestDatabase, seed, startFakeModel, startApp,
-  TOKENS, UNITS, link, JPEG_B64, kitResult, singleResult, det,
+  TOKENS, UNITS, link, JPEG_B64, kitResult, singleResult, det, returnPhoto,
 } from './helpers/testEnv.js';
 
 let model;
@@ -293,12 +294,51 @@ describe('return', () => {
     assert.deepEqual(row, { status: 'wrong', detected_item_id: 2 });
   });
 
-  test('no scan at all (model down): return closes with scan_unavailable', async () => {
+  test('model down: the frame is still kept as a photo; return closes with scan_unavailable', async () => {
     const loan = await borrowSingle();
+    model.single = () => ({ status: 503, body: { detail: 'model down' } });
+    const frame = await returnPhoto(app, s1, loan.id, link(TOKENS.uno));
+    assert.notEqual(frame.status, 200);
     const res = await giveBack(s1, loan.id, TOKENS.uno);
-    assert.equal(res.status, 200);
+    assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.body.data.return_flag, 'scan_unavailable');
     assert.equal(await unitStatus(UNITS.uno), 'Needs Checking');
+  });
+
+  test('a return with no photo at all is refused and the loan stays open', async () => {
+    const loan = await borrowSingle();
+    const res = await giveBack(s1, loan.id, TOKENS.uno);
+    assert.equal(res.status, 409);
+    assert.match(res.body.message, /photo/);
+    assert.equal((await q('SELECT actual_return_date FROM reservations WHERE id = $1', [loan.id]))[0].actual_return_date, null);
+  });
+
+  test('return photos: one latest preview per loan, the newest 3 official ones; admin can view them', async () => {
+    const loan = await borrowSingle();
+    for (let i = 0; i < 3; i++) await returnPhoto(app, s1, loan.id, link(TOKENS.uno));
+    model.single = () => singleResult(det('QR-code'), det('Arduino-UNO-R3'));
+    let scanId;
+    for (let i = 0; i < 4; i++)
+      scanId = (await singleFrame(s1, TOKENS.uno, { purpose: 'return', reservation_id: loan.id, persist_scan: true }))
+        .body.data.single_scan_id;
+    const kinds = (await q('SELECT kind FROM return_photos WHERE reservation_id = $1 ORDER BY kind', [loan.id]))
+      .map((r) => r.kind);
+    assert.deepEqual(kinds, ['latest', 'official', 'official', 'official']);
+    assert.equal(fs.readdirSync(process.env.RETURN_PHOTO_DIR).length >= 4, true);
+    assert.equal((await giveBack(s1, loan.id, TOKENS.uno, { single_scan_id: scanId })).status, 200);
+
+    const pending = (await app.request('GET', '/api/admin/pending-returns', null, adminCookie)).body.data
+      .find((r) => r.id === loan.id);
+    assert.equal(pending.return_photos.length, 4);
+    assert.equal(pending.return_photos[0].kind, 'official', 'official photos first');
+    const photo = await fetch(`${app.base}/api/admin/return-photos/${pending.return_photos[0].id}`,
+      { headers: { cookie: adminCookie } });
+    assert.equal(photo.status, 200);
+    assert.equal(photo.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(Buffer.from(await photo.arrayBuffer()), Buffer.from(JPEG_B64, 'base64'));
+    const asStudent = await app.request('GET', `/api/admin/return-photos/${pending.return_photos[0].id}`, null, s1);
+    assert.equal(asStudent.status, 403);
+    assert.equal((await app.request('GET', '/api/admin/return-photos/999999', null, adminCookie)).status, 404);
   });
 
   test('kit return needs no QR, only the loan; other students cannot scan it', async () => {
@@ -327,6 +367,7 @@ describe('return', () => {
     const loan = await borrowSingle();
     assert.equal((await giveBack(s2, loan.id, TOKENS.uno)).status, 404);
     assert.equal((await singleFrame(s2, TOKENS.uno, { purpose: 'return', reservation_id: loan.id })).status, 404);
+    await returnPhoto(app, s1, loan.id, link(TOKENS.uno));
     assert.equal((await giveBack(s1, loan.id, TOKENS.uno)).status, 200);
     assert.equal((await giveBack(s1, loan.id, TOKENS.uno)).status, 404);
   });
@@ -393,6 +434,7 @@ describe('views and admin', () => {
 
   test('flagged returns show their flag in pending-returns', async () => {
     const loan = await borrowSingle();
+    await returnPhoto(app, s1, loan.id, link(TOKENS.uno));
     await giveBack(s1, loan.id, TOKENS.uno);
     const res = await app.request('GET', '/api/admin/pending-returns', null, adminCookie);
     assert.equal(res.status, 200);

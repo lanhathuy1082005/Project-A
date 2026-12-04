@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getPendingReturnsApi, verifyReturnApi, reportIssueApi } from '../../api/admin.api.js'
+import { getPendingReturnsApi, verifyReturnApi, reportIssueApi, returnPhotoUrl } from '../../api/admin.api.js'
 import { useToast } from '../../components/Toast.jsx'
 import { formatDate } from '../../utils/format.js'
 import Pagination from '../../components/Pagination.jsx'
@@ -17,6 +17,30 @@ const FLAGS = {
 const counts = (empty, sensor, two) =>
   empty === null || empty === undefined ? '—' : `${empty} empty · ${sensor} sensor · ${two} 2xsensor`
 
+// Photos taken while the borrower scanned the item to return it: the confirmed scans'
+// frames, or, when there were none (e.g. the item model was down), the last frame seen.
+const shownPhotos = (photos = []) => {
+  const official = photos.filter((p) => p.kind === 'official')
+  return official.length ? official : photos.slice(0, 1)
+}
+
+function Photos({ photos, onOpen }) {
+  const shown = shownPhotos(photos)
+  if (shown.length === 0) return <span style={st.muted}>No photo</span>
+  return (
+    <div style={{ display: 'flex', gap: 6 }}>
+      {shown.map((p) => (
+        <button
+          key={p.id} type="button" onClick={() => onOpen(p)} title={`Taken ${formatDate(p.taken_at)}`}
+          style={{ padding: 0, border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden', cursor: 'zoom-in', background: '#f3f4f6' }}
+        >
+          <img src={returnPhotoUrl(p.id)} alt="Return scan" style={{ display: 'block', width: 72, height: 54, objectFit: 'cover' }} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
 // Returns waiting for the admin's check. Flagged ones are listed first.
 export default function VerificationPanel() {
   const addToast = useToast()
@@ -24,6 +48,7 @@ export default function VerificationPanel() {
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [openPhoto, setOpenPhoto] = useState(null)
   const LIMIT = 20
 
   const fetchData = useCallback(async () => {
@@ -61,13 +86,14 @@ export default function VerificationPanel() {
       {data.length === 0 ? (
         <p style={st.empty}>No returns waiting.</p>
       ) : (
-        <div style={st.tableCard}>
+        <div style={{ ...st.tableCard, overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
               <tr style={{ backgroundColor: '#f9fafb' }}>
                 <th style={st.th}>ID</th><th style={st.th}>User</th><th style={st.th}>Item</th>
                 <th style={st.th}>Returned</th><th style={st.th}>Flag</th>
                 <th style={st.th}>At checkout</th><th style={st.th}>At return</th>
+                <th style={st.th}>Return photo</th>
                 <th style={st.th}>Actions</th>
               </tr>
             </thead>
@@ -104,6 +130,7 @@ export default function VerificationPanel() {
                         ? counts(r.return_empty, r.return_sensor, r.return_two_sensor)
                         : (r.return_detected ?? '—')}
                     </td>
+                    <td style={st.td}><Photos photos={r.return_photos} onOpen={setOpenPhoto} /></td>
                     <td style={st.td}>
                       <div style={st.row}>
                         <button onClick={() => act(verifyReturnApi, r.id, 'Return checked: unit is Available', 'success')} style={st.okBtn}>✔ Fine</button>
@@ -118,6 +145,18 @@ export default function VerificationPanel() {
         </div>
       )}
       <Pagination page={page} limit={LIMIT} total={total} onPageChange={setPage} />
+
+      {openPhoto ? (
+        <div
+          role="dialog" aria-modal="true" aria-label="Return photo" onClick={() => setOpenPhoto(null)}
+          style={{ position: 'fixed', inset: 0, zIndex: 50, backgroundColor: 'rgba(0,0,0,0.75)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 24, cursor: 'zoom-out' }}
+        >
+          <img src={returnPhotoUrl(openPhoto.id)} alt="Return scan, full size" style={{ maxWidth: '90vw', maxHeight: '80vh', borderRadius: 12 }} />
+          <span style={{ color: '#e5e7eb', fontSize: 13 }}>
+            {openPhoto.kind === 'official' ? 'Scan' : 'Last frame before returning'} · {formatDate(openPhoto.taken_at)} · click to close
+          </span>
+        </div>
+      ) : null}
     </div>
   )
 }

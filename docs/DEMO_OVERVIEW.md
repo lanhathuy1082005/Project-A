@@ -60,11 +60,13 @@ Stored: `scan_results` (the checkout scan), `reservations` (status `borrowed`, `
 | Input | The same scan as borrowing, then `PATCH /api/reservations/:id/return { qr_text?, kit_scan_id / single_scan_id }` |
 | Kit rule | Compared with the checkout scan, class by class: `empty` ≤ checkout and `2xsensor` ≥ checkout, total = `slot_count` |
 | Single rule | The detected item must be the borrowed item |
-| Output | The return is **never blocked**. Either clean, or **flagged** with `return_flag` = `unsure` / `wrong` / `count_mismatch` / `scan_unavailable` |
+| Photo | Every return frame is saved before the item model runs (`return_photos`, `RETURN_PHOTO_DIR`): confirmed scans keep their frame (newest 3), previews keep the last one. A return with **no photo at all** is refused (409); a scan that failed because the model is down still leaves one |
+| Output | Never blocked once a photo exists. Either clean, or **flagged** with `return_flag` = `unsure` / `wrong` / `count_mismatch` / `scan_unavailable` |
 | Stored | Reservation goes to pending verification; notification `returned` |
 
 **Admin check** (`/admin/returns`, Returns to check): `GET /api/admin/pending-returns` → approve
-(`PATCH /api/admin/reservations/:id/verify`) or report an issue (`.../report`). On approve,
+(`PATCH /api/admin/reservations/:id/verify`) or report an issue (`.../report`). Each row shows the
+return photo(s) (`GET /api/admin/return-photos/:id`, click to enlarge). On approve,
 people watching the item are notified (flow 6). The borrower gets `return_resolved`.
 
 ## 5. Requests and approvals (app → Requests → New)

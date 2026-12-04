@@ -2,7 +2,7 @@ import { test, before, after, beforeEach, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createTestDatabase, seed, startFakeModel, startApp,
-  TOKENS, UNITS, link, JPEG_B64, singleResult, det,
+  TOKENS, UNITS, link, JPEG_B64, singleResult, det, returnPhoto,
 } from './helpers/testEnv.js';
 
 let model;
@@ -175,6 +175,7 @@ describe('event notifications', () => {
   test('a late return says so to the borrower and teacher; the admin gets a check task', async () => {
     const { id } = (await borrowUno()).body.data;
     await q("UPDATE reservations SET due_at = NOW() - INTERVAL '5 minutes' WHERE id = $1", [id]);
+    await returnPhoto(app, cookies.s1, id, link(TOKENS.uno));
     const res = await app.request('PATCH', `/api/reservations/${id}/return`, { qr_text: link(TOKENS.uno) }, cookies.s1);
     assert.equal(res.status, 200);
     const [returned] = await notes('s1', 'returned');
@@ -187,6 +188,7 @@ describe('event notifications', () => {
 
   test('resolving a flagged return tells the borrower; an unflagged one does not', async () => {
     const flagged = (await borrowUno()).body.data;
+    await returnPhoto(app, cookies.s1, flagged.id, link(TOKENS.uno));
     await app.request('PATCH', `/api/reservations/${flagged.id}/return`, { qr_text: link(TOKENS.uno) }, cookies.s1);
     assert.equal((await app.request('PATCH', `/api/admin/reservations/${flagged.id}/verify`, {}, cookies.admin)).status, 200);
     const [resolved] = await notes('s1', 'return_resolved');

@@ -8,7 +8,7 @@
 //
 // Cleared: loans and scans, requests and permissions, notifications, watches,
 //   attendance and kiosk events, feedback, registered faces (rows and image files),
-//   uploaded request PDFs, and every non-admin user (they are created again on
+//   uploaded request PDFs, return photos, and every non-admin user (they are created again on
 //   their next login, with the password typed then), except accounts the admin
 //   created on the Accounts page (kept, with their password and classes).
 // Reset:   units marked Borrowed or Needs Checking go back to Available (Broken stays).
@@ -27,7 +27,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 export const ACTIVITY_TABLES = [
   'attendance_tokens', 'kiosk_events', 'attendance', 'item_watches',
   'request_approvals', 'request_attachments', 'requests',
-  'kit_scans', 'single_item_scans', 'reservations', 'borrow_permissions',
+  'kit_scans', 'single_item_scans', 'return_photos', 'reservations', 'borrow_permissions',
   'notifications', 'feedback', 'user_faces',
 ];
 
@@ -99,15 +99,17 @@ const main = async () => {
   const { pool } = await import('../config/db.js');
   const { faceStorageDir } = await import('../services/faceStorage.js');
   const { requestFilesDir } = await import('../services/requestFiles.js');
+  const { returnPhotoDir } = await import('../services/returnPhotos.js');
   try {
     const result = await resetDemoData(pool);
     const faces = emptyDir(faceStorageDir());
     const pdfs = emptyDir(requestFilesDir());
+    const photos = emptyDir(returnPhotoDir());
     const cleared = Object.entries(result.counts).filter(([, n]) => n > 0).map(([t, n]) => `${t} ${n}`);
     console.log(`Cleared rows: ${cleared.length ? cleared.join(', ') : 'none (already empty)'}`);
     console.log(`Deleted users: ${result.deletedUsers.join(', ') || 'none'}`);
     console.log(`Units set back to Available: ${result.unitsFreed}`);
-    console.log(`Deleted files: ${faces} face image(s), ${pdfs} request PDF(s)`);
+    console.log(`Deleted files: ${faces} face image(s), ${pdfs} request PDF(s), ${photos} return photo(s)`);
     console.log('\nNext: npm run seed:demo, then start the Python service and the backend.');
   } finally {
     await pool.end();
