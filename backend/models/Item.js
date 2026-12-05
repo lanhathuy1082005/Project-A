@@ -47,7 +47,7 @@ export const getAllItemUnits = async ({ limit, offset, status, missingQr = false
   const [rows, count] = await Promise.all([
     pool.query(
       `SELECT iu.id, iu.status, iu.qr_token,
-              i.id AS item_id, i.name AS item_name,
+              i.id AS item_id, i.name AS item_name, i.kit_type_id,
               l.id AS lab_id, l.name AS lab_name
        FROM item_units iu
        JOIN items i ON i.id = iu.item_id

@@ -10,6 +10,9 @@ import * as st from './adminStyles.js'
 const RED = '#d02933'
 const displayName = (name) => (name ?? '').replace(/-/g, ' ')
 
+// Kits have no sticker (students pick them from a list), so only single items are listed.
+const singleOnly = (rows) => rows.filter((r) => r.kit_type_id === null)
+
 // Every unit, page by page (the API gives at most 100 at a time).
 async function getAllUnits() {
   const all = []
@@ -204,7 +207,7 @@ export default function QrTokens() {
 
   const fetchData = useCallback(
     () => Promise.all([getAllUnits(), getItemsApi()])
-      .then(([u, i]) => { setUnits(u); setItems(i.data) })
+      .then(([u, i]) => { setUnits(singleOnly(u)); setItems(singleOnly(i.data)) })
       .catch((e) => addToast(e.message, 'error')),
     [addToast],
   )
@@ -212,7 +215,7 @@ export default function QrTokens() {
   useEffect(() => {
     let active = true
     Promise.all([getAllUnits(), getItemsApi()])
-      .then(([u, i]) => { if (active) { setUnits(u); setItems(i.data) } })
+      .then(([u, i]) => { if (active) { setUnits(singleOnly(u)); setItems(singleOnly(i.data)) } })
       .catch((e) => addToast(e.message, 'error'))
     getLabsApi().then((r) => { if (active) setLabs(r.data) }).catch(() => {})
     return () => { active = false }
@@ -229,7 +232,7 @@ export default function QrTokens() {
         <h1 style={st.h1}>QR stickers</h1>
         <p style={st.lead}>
           Link each board's sticker to its unit: click <b>Scan</b> and hold the sticker to the webcam.
-          Students then scan the same sticker in the app to borrow.
+          Students then scan the same sticker in the app to borrow. Kits have no sticker: students pick them from a list.
         </p>
       </div>
 

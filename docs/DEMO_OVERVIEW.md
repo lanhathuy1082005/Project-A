@@ -42,8 +42,8 @@ Two separate modes on the scan screen.
    with the reservation (`due_at`).
 
 **Kit mode**
-1. `GET /api/reservations/kits` → the kits that can be borrowed, plus `kit_qr_required`
-   (false for now, so the student picks the unit from the list instead of scanning the QR).
+1. `GET /api/reservations/kits` → the kits that can be borrowed. Kits have **no QR sticker**:
+   the student picks the unit from this list (a QR code on a kit is refused).
 2. Frames → `POST /api/reservations/scan-frame/kit`. Python counts the boxes per class
    (`empty`, `2xsensor`). A kit can be borrowed only when the counts add up to the
    kit's `slot_count`. Up to `KIT_MAX_WEAK_BOXES` (2) low-confidence boxes are allowed.
@@ -57,11 +57,11 @@ Stored: `scan_results` (the checkout scan), `reservations` (status `borrowed`, `
 
 | | |
 |---|---|
-| Input | The same scan as borrowing, then `PATCH /api/reservations/:id/return { qr_text?, kit_scan_id / single_scan_id }` |
+| Input | The same scan as borrowing (single items: QR first; kits: no QR, the loan says which kit), then `PATCH /api/reservations/:id/return { qr_text?, kit_scan_id / single_scan_id }` |
 | Kit rule | Compared with the checkout scan, class by class: `empty` ≤ checkout and `2xsensor` ≥ checkout, total = `slot_count` |
 | Single rule | The detected item must be the borrowed item |
-| Photo | Every return frame is saved before the item model runs (`return_photos`, `RETURN_PHOTO_DIR`): confirmed scans keep their frame (newest 3), previews keep the last one. A return with **no photo at all** is refused (409); a scan that failed because the model is down still leaves one |
-| Output | Never blocked once a photo exists. Either clean, or **flagged** with `return_flag` = `unsure` / `wrong` / `count_mismatch` / `scan_unavailable` |
+| Photo | Every return frame is saved before the item model runs (`return_photos`, `RETURN_PHOTO_DIR`): official scans keep their frame (newest 3), previews keep the last one. Shown on Returns to check |
+| Output | Only a scan that **passes** is saved, and a return needs one: no scan → 400, a failed scan → scan again. There is no "return anyway". (`return_flag` stays only on returns made before this rule.) |
 | Stored | Reservation goes to pending verification; notification `returned` |
 
 **Admin check** (`/admin/returns`, Returns to check): `GET /api/admin/pending-returns` → approve
@@ -195,7 +195,8 @@ in memory only. (`attendance_tokens` held the earlier phone-shown codes and is n
 
 **Suggested demo order**
 1. user1 borrows a single item during class (flow 3), then a kit.
-2. user1 returns with one part missing → flagged. Admin approves it in Returns to check (flow 4).
+2. user1 returns the kit: with one part missing the scan does not pass; with every part it does.
+   Admin sees the return photo and approves it in Returns to check (flow 4).
 3. user5 tries to borrow → **Request permission** → coursework / personal request. teacher1 approves in
    the app, admin approves in the web → user5 borrows (flow 5).
 4. user2 watches an item that is out → it comes back → notification (flows 6–7).

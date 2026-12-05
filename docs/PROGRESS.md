@@ -2,9 +2,9 @@
 
 ## Decisions
 - Loan record stays `reservations`; schema changes are new numbered migrations (`npm run migrate`).
-- Scanning: QR first for single items; kits picked from list (`KIT_QR_REQUIRED=false`),
-  kit returns by contents only; failed return scans never block (`return_flag`), but a return
-  needs one photo: every return frame is saved first (`return_photos`), shown on Returns to check.
+- Scanning: QR first for single items; kits have no QR (picked from list, returned by contents).
+  Borrow and return both need a scan that passes (no "anyway"); every return frame is saved
+  first (`return_photos`) and shown on Returns to check.
 - Directory (`mockDirectory.js`): users user1-5, teacher1-3 and classes, synced at start;
   admin Accounts page adds others (`users.created_by`, kept by sync and reset:demo).
   `npm run seed:demo [-- --starts-in N]` = class starting now, everyone checked out. Basis: own class

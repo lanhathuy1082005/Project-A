@@ -88,11 +88,21 @@ export const JPEG_B64 = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0
 
 // Mirrors scan_service.py. `weak` = boxes below the threshold; a low `confidence`
 // alone means every box is weak.
-// A preview return frame for a single item: saves the photo a return needs (the
-// item model's answer does not matter for that).
+// A preview return frame for a single item (saves a photo; the model's answer does
+// not matter for that).
 export const returnPhoto = (app, cookie, reservationId, qrText) =>
   app.request('POST', '/api/reservations/scan-frame/single',
     { purpose: 'return', reservation_id: reservationId, qr_text: qrText, image_b64: JPEG_B64 }, cookie);
+
+// A passing official return scan of a single item; returns its single_scan_id.
+export const returnScan = async (app, model, cookie, reservationId, qrText, itemClass = 'Arduino-UNO-R3') => {
+  model.single = () => singleResult(det('QR-code'), det(itemClass));
+  const res = await app.request('POST', '/api/reservations/scan-frame/single', {
+    purpose: 'return', reservation_id: reservationId, qr_text: qrText, image_b64: JPEG_B64, persist_scan: true,
+  }, cookie);
+  if (!res.body?.data?.single_scan_id) throw new Error(`return scan failed: ${JSON.stringify(res.body)}`);
+  return res.body.data.single_scan_id;
+};
 
 export const kitResult = (counts, {
   confidence = 0.95, threshold = 0.8, slots = 6, maxWeak = 2, weak,

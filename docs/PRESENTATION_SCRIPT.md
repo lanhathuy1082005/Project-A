@@ -32,9 +32,9 @@ loan is due when the class ends, or you have an approved request. Requests go to
 right people. A coursework borrow goes to that class's teacher and then the admin. A
 personal project needs a YouTube link and a literature review attached.
 
-[1:20] Returning uses the same scan, compared with the scan from checkout. We decided a
-return is never blocked: if something looks wrong, it is flagged for the admin to check.
-That way a bad camera angle never leaves a student stuck holding equipment.
+[1:20] Returning uses the same scan, compared with the scan from checkout. The return only
+goes through when the scan passes, so a missing sensor is caught at the door. A photo from
+the scan goes to the admin, who checks the item before anyone can borrow it again.
 
 [1:40] Around this are the everyday pieces. A catalog shows what is free, and you can
 watch an item to hear when it comes back. Notifications remind you when something is due
