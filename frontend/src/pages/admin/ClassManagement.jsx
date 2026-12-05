@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
-import { getClassesApi, getClassStudentsApi, createClassApi, updateClassApi, deleteClassApi, getCoursesApi } from '../../api/admin.api.js'
+import { getClassesApi, getClassStudentsApi, createClassApi, updateClassApi, deleteClassApi, getCoursesApi, getTeachersApi } from '../../api/admin.api.js'
 import { useToast } from '../../components/Toast.jsx'
 import Pagination from '../../components/Pagination.jsx'
 import Loading from '../../components/Loading.jsx'
@@ -10,6 +10,7 @@ export default function ClassManagement() {
   const addToast = useToast()
   const [classes, setClasses] = useState([])
   const [courses, setCourses] = useState([])
+  const [teachers, setTeachers] = useState([])
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -17,7 +18,7 @@ export default function ClassManagement() {
   const [students, setStudents] = useState([])
   const [showForm, setShowForm] = useState(false)
   const [editId, setEditId] = useState(null)
-  const [form, setForm] = useState({ course_id: '', day_of_week: 1, start_time: '', end_time: '' })
+  const [form, setForm] = useState({ course_id: '', day_of_week: 1, start_time: '', end_time: '', teacher_id: '' })
   const LIMIT = 20
 
   const fetchClasses = useCallback(async () => {
@@ -34,6 +35,7 @@ export default function ClassManagement() {
 
   useEffect(() => {
     getCoursesApi().then(r => setCourses(r.data)).catch(() => {})
+    getTeachersApi().then(r => setTeachers(r.data)).catch(() => {})
   }, [])
 
   const viewStudents = async (cls) => {
@@ -46,17 +48,18 @@ export default function ClassManagement() {
 
   const openCreate = () => {
     setEditId(null)
-    setForm({ course_id: courses[0]?.id || '', day_of_week: 1, start_time: '', end_time: '' })
+    setForm({ course_id: courses[0]?.id || '', day_of_week: 1, start_time: '', end_time: '', teacher_id: teachers[0]?.id || '' })
     setShowForm(true)
   }
 
   const openEdit = (cls) => {
     setEditId(cls.id)
-    setForm({ course_id: cls.course_id, day_of_week: cls.day_of_week, start_time: cls.start_time, end_time: cls.end_time })
+    setForm({ course_id: cls.course_id, day_of_week: cls.day_of_week, start_time: cls.start_time, end_time: cls.end_time, teacher_id: cls.teacher_id || '' })
     setShowForm(true)
   }
 
   const handleSubmit = async () => {
+    if (!form.teacher_id) { addToast('Pick the teacher for this class', 'error'); return }
     try {
       if (editId) {
         await updateClassApi(editId, form)
@@ -101,6 +104,7 @@ export default function ClassManagement() {
             <tr style={{ backgroundColor: '#f9fafb' }}>
               <th style={thStyle}>ID</th>
               <th style={thStyle}>Course</th>
+              <th style={thStyle}>Teacher</th>
               <th style={thStyle}>Day</th>
               <th style={thStyle}>Start</th>
               <th style={thStyle}>End</th>
@@ -112,6 +116,7 @@ export default function ClassManagement() {
               <tr key={c.id}>
                 <td style={tdStyle}><span style={idBadge}>#{c.id}</span></td>
                 <td style={{ ...tdStyle, fontWeight: 600, color: '#111' }}>{c.course_name}</td>
+                <td style={tdStyle}>{c.teacher_id || <span style={{ color: '#b91c1c' }}>none</span>}</td>
                 <td style={tdStyle}>{DAYS[c.day_of_week]}</td>
                 <td style={tdStyle}>{c.start_time}</td>
                 <td style={tdStyle}>{c.end_time}</td>
@@ -177,6 +182,13 @@ export default function ClassManagement() {
                 <label style={labelStyle}>Course</label>
                 <select value={form.course_id} onChange={e => setForm(p => ({ ...p, course_id: parseInt(e.target.value) }))} style={inputStyle}>
                   {courses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <label style={labelStyle}>Teacher</label>
+                <select value={form.teacher_id} onChange={e => setForm(p => ({ ...p, teacher_id: e.target.value }))} style={inputStyle}>
+                  <option value="" disabled>Choose a teacher</option>
+                  {teachers.map(t => <option key={t.id} value={t.id}>{t.id}</option>)}
                 </select>
               </div>
               <div>

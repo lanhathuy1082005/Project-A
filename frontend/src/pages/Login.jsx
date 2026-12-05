@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams }    from 'react-router-dom'
 import { AuthContext }                     from '../context/AuthContext.jsx'
 import { loginApi, logoutApi }             from '../api/auth.api.js'
 import Popup                               from '../components/LoginSuccessPopup.jsx'
-import { TbBox }                           from 'react-icons/tb'
+import BrandMark, { BrandName }           from '../components/BrandMark.jsx'
 
 export default function Login() {
   const [searchParams] = useSearchParams()
@@ -81,18 +81,8 @@ export default function Login() {
         alignItems:      'center',
         gap:             '12px',
       }}>
-        <div style={{
-          width: '38px', height: '38px',
-          backgroundColor: '#fff',
-          borderRadius: '10px',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          flexShrink: 0,
-        }}>
-          <TbBox size={22} color="#000" />
-        </div>
-        <span style={{ color: '#fff', fontSize: '16px', fontWeight: 600 }}>
-          Asia Vietnam lab management system
-        </span>
+        <BrandMark size={40} />
+        <BrandName size={15} />
       </div>
 
       {/* Centered form area */}

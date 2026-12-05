@@ -1,8 +1,10 @@
-import { useState, useContext }               from 'react'
+import { useState, useContext, useEffect }    from 'react'
 import { NavLink, useNavigate, useLocation }  from 'react-router-dom'
 import { AuthContext }                        from '../context/AuthContext.jsx'
 import { logoutApi }                          from '../api/auth.api.js'
-import { TbBox, TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle } from 'react-icons/tb'
+import { getUnreadCountApi }                  from '../api/admin.api.js'
+import { TbHistory, TbLogout, TbQrcode, TbLayoutDashboard, TbUsers, TbPackage, TbClipboardList, TbChecklist, TbMessageCircle, TbBell, TbFileCheck, TbFaceId, TbArrowBackUp, TbUserPlus } from 'react-icons/tb'
+import BrandMark, { BrandName } from './BrandMark.jsx'
 import { PiHouseFill }                        from 'react-icons/pi'
 import { FiChevronRight, FiChevronLeft, FiUser } from 'react-icons/fi'
 
@@ -17,8 +19,20 @@ export default function Navbar() {
   const [hoveredItem, setHoveredItem]     = useState(null)
   const [hoveredLogout, setHoveredLogout] = useState(false)
   const [hoveredToggle, setHoveredToggle] = useState(false)
+  const [unread, setUnread]               = useState(0)
 
-  if (location.pathname === '/login' || location.pathname === '/face') return null
+  // Unread notifications badge (admin): every 30 s, and when a page reports a change.
+  useEffect(() => {
+    if (user?.role !== 'admin') return undefined
+    let active = true
+    const refresh = () => getUnreadCountApi().then((r) => { if (active) setUnread(r.unread) }).catch(() => {})
+    refresh()
+    const timer = setInterval(refresh, 30000)
+    window.addEventListener('notifications-changed', refresh)
+    return () => { active = false; clearInterval(timer); window.removeEventListener('notifications-changed', refresh) }
+  }, [user?.role])
+
+  if (['/login', '/face', '/face/register', '/kiosk'].includes(location.pathname)) return null
 
   const handleLogout = async () => {
     try { await logoutApi() } catch { /* ignore */ }
@@ -41,6 +55,12 @@ export default function Navbar() {
           { to: '/admin/classes',      label: 'Classes',      icon: <TbUsers size={20} />,           end: false },
           { to: '/admin/inventory',    label: 'Inventory',    icon: <TbPackage size={20} />,         end: false },
           { to: '/admin/reservations', label: 'Reservations', icon: <TbClipboardList size={20} />,  end: false },
+          { to: '/admin/returns',      label: 'Returns',      icon: <TbArrowBackUp size={20} />,     end: false },
+          { to: '/admin/requests',     label: 'Requests',     icon: <TbFileCheck size={20} />,       end: false },
+          { to: '/admin/qr-tokens',    label: 'QR stickers',  icon: <TbQrcode size={20} />,          end: false },
+          { to: '/admin/accounts',     label: 'Accounts',     icon: <TbUserPlus size={20} />,        end: false },
+          { to: '/admin/faces',        label: 'Faces',        icon: <TbFaceId size={20} />,          end: false },
+          { to: '/admin/notifications', label: unread > 0 ? `Notifications (${unread})` : 'Notifications', icon: <TbBell size={20} />, end: false, badge: unread },
           { to: '/admin/checklist',    label: 'Checklist',    icon: <TbChecklist size={20} />,      end: false },
           { to: '/admin/feedback',     label: 'Feedback',     icon: <TbMessageCircle size={20} />,  end: false },
         ]
@@ -73,36 +93,16 @@ export default function Navbar() {
 
         {/* Logo / title */}
         <div style={{
-          display:      'flex',
-          alignItems:   'center',
-          gap:          '10px',
-          padding:      '0 16px',
-          marginBottom: '48px',
-          cursor:       'pointer',
+          display:       'flex',
+          flexDirection: collapsed ? 'row' : 'column',
+          alignItems:    collapsed ? 'center' : 'flex-start',
+          gap:           '10px',
+          padding:       '0 16px',
+          marginBottom:  '40px',
+          cursor:        'pointer',
         }} onClick={() => navigate('/')}>
-          <div style={{
-            width:           '38px',
-            height:          '38px',
-            minWidth:        '38px',
-            backgroundColor: '#fff',
-            borderRadius:    '10px',
-            display:         'flex',
-            alignItems:      'center',
-            justifyContent:  'center',
-          }}>
-            <TbBox size={22} color="#000" />
-          </div>
-          {!collapsed && (
-            <span style={{
-              color:      '#fff',
-              fontSize:   '13px',
-              fontWeight: 700,
-              lineHeight: 1.4,
-              whiteSpace: 'normal',
-            }}>
-              Asia Vietnam lab management system
-            </span>
-          )}
+          <BrandMark size={collapsed ? 38 : 46} variant={collapsed ? 'mark' : 'full'} />
+          {!collapsed && <BrandName size={13} />}
         </div>
 
         {/* Nav items */}

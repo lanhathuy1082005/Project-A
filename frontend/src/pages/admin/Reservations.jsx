@@ -19,11 +19,7 @@ const STATUS_OPTIONS = [
 // Display badge: 3 statuses derived purely from reservation fields
 const displayStatus = (r) => {
   if (r.actual_return_date) return { label: 'Returned', bg: '#d1fae5', color: '#047857' }
-  const borrowDay = new Date(r.borrow_date)
-  borrowDay.setHours(0, 0, 0, 0)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  if (borrowDay < today) return { label: 'Overdue', bg: '#fee2e2', color: '#991b1b' }
+  if (r.is_overdue) return { label: 'Overdue', bg: '#fee2e2', color: '#991b1b' }
   return { label: 'Borrowed', bg: '#fef3c7', color: '#b45309' }
 }
 

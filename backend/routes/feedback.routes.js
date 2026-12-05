@@ -4,6 +4,6 @@ import { handleSubmitFeedback } from '../controllers/FeedbackController.js';
 
 const router = express.Router();
 
-router.post('/', requireRoles('student'), handleSubmitFeedback);
+router.post('/', requireRoles('student', 'teacher'), handleSubmitFeedback);
 
 export default router;

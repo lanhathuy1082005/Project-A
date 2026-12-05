@@ -31,7 +31,7 @@ export const deleteItem = async (id) => {
 
 // ── Item Units ──────────────────────────────────────────────────────────────
 
-export const getAllItemUnits = async ({ limit, offset, status }) => {
+export const getAllItemUnits = async ({ limit, offset, status, missingQr = false }) => {
   const conditions = [];
   const params = [];
   let idx = 1;
@@ -40,12 +40,13 @@ export const getAllItemUnits = async ({ limit, offset, status }) => {
     conditions.push(`iu.status = $${idx++}`);
     params.push(status);
   }
+  if (missingQr) conditions.push('iu.qr_token IS NULL');
 
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const [rows, count] = await Promise.all([
     pool.query(
-      `SELECT iu.id, iu.status,
+      `SELECT iu.id, iu.status, iu.qr_token,
               i.id AS item_id, i.name AS item_name,
               l.id AS lab_id, l.name AS lab_name
        FROM item_units iu
@@ -100,7 +101,7 @@ export const getInventoryStats = async () => {
   const { rows } = await pool.query(
     `SELECT
        COUNT(*) FILTER (WHERE status = 'Borrowed') AS borrowed_count,
-       COUNT(*) FILTER (WHERE status = 'Maintenance') AS maintenance_count,
+       COUNT(*) FILTER (WHERE status = 'Broken') AS maintenance_count,
        COUNT(*) FILTER (WHERE status = 'Available') AS available_count
      FROM item_units`
   );
@@ -110,12 +111,12 @@ export const getInventoryStats = async () => {
 // ── Checklist: all item_units in a lab ───────────────────────────────────────
 export const getLabChecklist = async (labId) => {
   const { rows } = await pool.query(
-    `SELECT iu.id, iu.status,
+    `SELECT iu.id, iu.status, iu.item_id, iu.lab_id,
             i.name AS item_name
      FROM item_units iu
      JOIN items i ON i.id = iu.item_id
      WHERE iu.lab_id = $1
-     ORDER BY i.name`,
+     ORDER BY i.name, iu.id`,
     [labId]
   );
   return rows;
