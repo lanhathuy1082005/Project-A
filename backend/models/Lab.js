@@ -1,10 +1,11 @@
-import { db } from '../utils/dbClient.js';
+import { pool } from '../config/db.js';
 
 export const getAllLabs = async () => {
-  const { data } = await db.get('/labs');
-  return data;
+  const { rows } = await pool.query('SELECT * FROM labs ORDER BY id');
+  return rows;
 };
 
 export const getLabById = async (id) => {
-  return db.get(`/labs/${id}`);
+  const { rows } = await pool.query('SELECT * FROM labs WHERE id = $1', [id]);
+  return rows[0] ?? null;
 };

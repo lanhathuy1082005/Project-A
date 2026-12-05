@@ -1,6 +1,6 @@
-import { db } from '../utils/dbClient.js';
+import { pool } from '../config/db.js';
 
 export const getAllCourses = async () => {
-  const { data } = await db.get('/courses');
-  return data;
+  const { rows } = await pool.query('SELECT * FROM courses ORDER BY id');
+  return rows;
 };
